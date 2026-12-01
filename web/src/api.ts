@@ -460,6 +460,9 @@ const qs = (params: Record<string, string | number | boolean | undefined | null>
 export interface ItemPatch {
   title: string;
   user_note: string;
+  summary: string;          // the card's text written by hand (empty: Claude writes it again at « Retraiter »)
+  key_points: string[];
+  use_cases: string[];
   tags: string[];
   pinned: boolean;
   archived: boolean;

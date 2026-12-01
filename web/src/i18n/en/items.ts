@@ -155,7 +155,12 @@ export default {
   "Titre (facultatif, sinon Claude en propose un)": "Title (optional, otherwise Claude suggests one)",
   // editing a link's or a file's card
   "Donne-lui un titre : un lien ou un fichier ne reste pas sans titre.": "Give it a title: a link or a file can't be left without one.",
-  "Ton titre reste, même après « Retraiter ».": "Your title stays, even after “Reprocess”.",
+  "Ce que tu écris ici reste, même après « Retraiter ».": "What you write here stays, even after “Reprocess”.",
+  "Résumé": "Summary",
+  "un par ligne": "one per line",
+  "séparés par des virgules": "comma-separated",
+  "Vide le résumé, les points clés ou « Utile pour » : « Retraiter » les fera réécrire par Claude.":
+    "Empty the summary, the key points or “Useful for”: “Reprocess” will have Claude write them again.",
   "Le titre ne peut pas être vide": "The title can't be empty",
   "Texte": "Text",
   "Écris librement : une idée, une leçon, un objectif, une réflexion…": "Write freely: an idea, a lesson, a goal, a reflection…",
@@ -167,7 +172,6 @@ export default {
   "(facultatif, séparés par des virgules)": "(optional, comma-separated)",
   "famille, travail, santé": "family, work, health",
   "Enregistrer": "Save",
-  "Résumé, tags et liens sont refaits après l'enregistrement.": "The summary, tags and links are redone after you save.",
   "Ton texte est gardé tel quel ; Claude ajoute résumé, tags et liens.": "Your text is kept as is; Claude adds a summary, tags and links.",
 
   // To do

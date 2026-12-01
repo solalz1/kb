@@ -341,3 +341,53 @@ def test_titles_written_by_hand(client):
         assert r.status_code == 400 and "titre" in r.json()["detail"].lower()
     assert card(link)["title"] == "Évaluer un RAG, mon guide"
     assert client.patch(f"/api/items/{note}", json={"title": ""}, headers=AUTH).status_code == 200
+
+
+def test_whole_card_edited_by_hand(client):
+    """« Modifier » changes the whole card: summary, key points, « Utile pour », tags. What is written by hand stays
+    after « Retraiter » (even when written while it runs) and has no translation; emptied, Claude writes it again."""
+    from app import db, pipeline
+
+    item = client.post("/api/ingest", json={"url": "https://blog.ex.com/rag-eval"}, headers=AUTH).json()["id"]
+    drain()
+
+    def card():
+        return db.fetchone("select summary, key_points, use_cases, tags, translations, metadata from items where id = %s",
+                           (item,))
+
+    r = client.patch(f"/api/items/{item}", headers=AUTH, json={
+        "summary": "  Comment j'évalue un RAG.  ", "key_points": ["Précision du retrieval", "  ", "Fidélité"],
+        "use_cases": ["Mon projet RAG"], "tags": ["rag", "évaluation"]})
+    assert r.status_code == 200, r.text
+    row = card()
+    assert row["summary"] == "Comment j'évalue un RAG."
+    assert row["key_points"] == ["Précision du retrieval", "Fidélité"] and row["use_cases"] == ["Mon projet RAG"]
+    assert row["tags"][:2] == ["rag", "évaluation"]
+    for field in ("summary", "key_points", "use_cases"):
+        assert field not in row["translations"].get("en", {})         # the same text in English
+    assert row["metadata"]["manual_summary"] is row["metadata"]["manual_key_points"] is True
+
+    # « Retraiter » keeps it
+    client.post(f"/api/items/{item}/reprocess", headers=AUTH)
+    drain()
+    row = card()
+    assert row["summary"] == "Comment j'évalue un RAG." and row["key_points"] == ["Précision du retrieval", "Fidélité"]
+    assert row["use_cases"] == ["Mon projet RAG"] and "summary" not in row["translations"].get("en", {})
+
+    # written while « Retraiter » runs: kept too
+    client.post(f"/api/items/{item}/reprocess", headers=AUTH)
+    claimed = db.fetchone("select * from claim_next_item()")
+    client.patch(f"/api/items/{item}", json={"use_cases": ["Le benchmark de mars"]}, headers=AUTH)
+    pipeline.process(claimed)
+    assert card()["use_cases"] == ["Le benchmark de mars"]
+
+    # emptied: Claude writes them again at the next « Retraiter »
+    client.patch(f"/api/items/{item}", json={"summary": "", "key_points": []}, headers=AUTH)
+    row = card()
+    assert row["summary"] is None and row["key_points"] == [] and not row["metadata"]["manual_summary"]
+    client.post(f"/api/items/{item}/reprocess", headers=AUTH)
+    drain()
+    row = card()
+    assert row["summary"].startswith("Résumé de article") and row["key_points"] == ["Point A", "Point B"]
+    assert row["translations"]["en"]["summary"].startswith("Summary of the article")
+    assert row["use_cases"] == ["Le benchmark de mars"]

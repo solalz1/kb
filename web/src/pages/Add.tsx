@@ -114,13 +114,6 @@ export default function Add() {
 
       <h1 className="add-title">{t("Qu'est-ce que tu gardes ?")}</h1>
 
-      <label className="stack">
-        <span className="label">{journal ? t("Ta journée, tes pensées") : t("Lien, idée ou citation")}</span>
-        <textarea className="field serif" rows={journal ? 6 : 4} value={value} onChange={(e) => { setValue(e.target.value); setError(""); }}
-                  style={{ fontSize: 19, padding: "14px 16px", borderRadius: 14, resize: "none" }}
-                  placeholder={journal ? t("Ce qui s'est passé, ce que tu as ressenti, ce que tu retiens…") : t("Colle un lien, ou écris directement…")} />
-      </label>
-
       {titled && (
         <label className="stack">
           <span className="label">{t("Titre")} <span className="opt">{t("facultatif")}</span></span>
@@ -129,6 +122,13 @@ export default function Add() {
                  placeholder={t("Laisse vide : Claude en choisit un")} />
         </label>
       )}
+
+      <label className="stack">
+        <span className="label">{journal ? t("Ta journée, tes pensées") : t("Lien, idée ou citation")}</span>
+        <textarea className="field serif" rows={journal ? 6 : 4} value={value} onChange={(e) => { setValue(e.target.value); setError(""); }}
+                  style={{ fontSize: 19, padding: "14px 16px", borderRadius: 14, resize: "none" }}
+                  placeholder={journal ? t("Ce qui s'est passé, ce que tu as ressenti, ce que tu retiens…") : t("Colle un lien, ou écris directement…")} />
+      </label>
 
       <div className="stack-8">
         <button type="button" className={`drop${over ? " over" : ""}`} onClick={() => picker.current?.click()}

@@ -474,6 +474,7 @@ def process(item: dict) -> None:
     title = choose_title(ex.kind, ex.title, enr.get("title"))
     if metadata.get("manual_title") and item.get("title"):  # titre écrit ou corrigé à la main
         title = item["title"]
+    by_hand = _written_by_hand(metadata, item)
     category = item.get("category")
     if not category and space == "perso":
         try:
@@ -492,17 +493,17 @@ def process(item: dict) -> None:
         "language": enr.get("language") or ex.language,
         "thumbnail_url": ex.thumbnail_url,
         "content": ex.content,
-        "summary": enr.get("summary"),
-        "key_points": enr.get("key_points") or [],
+        "summary": by_hand.get("summary", enr.get("summary")),
+        "key_points": by_hand.get("key_points", enr.get("key_points") or []),
         "tags": clean_tags((metadata.get("user_tags") or []) + (enr.get("tags") or []))[:12],
         "entities": enr.get("entities") or [],
-        "use_cases": enr.get("use_cases") or [],
+        "use_cases": by_hand.get("use_cases", enr.get("use_cases") or []),
         "genre": enr.get("genre"),
         "metadata": metadata,
         "user_note": item.get("user_note"),
         "space": space,
         "category": category,
-        "translations": _translations(enr, title, bool(metadata.get("manual_title") and item.get("title"))),
+        "translations": _translations(enr, title, _manual(metadata, item, title)),
         "folder_id": item.get("folder_id") if manual_folder or is_hn else folders.id_for(enr.get("folder")),
     }
 
@@ -515,7 +516,8 @@ def process(item: dict) -> None:
     with db.conn() as c, c.transaction():
         # L'utilisateur a pu modifier l'élément pendant le traitement : on relit la ligne, verrouillée
         current = c.execute(
-            """select status, locked_at, title, category, tags, user_note, space, metadata, folder_id::text
+            """select status, locked_at, title, category, tags, user_note, space, metadata, folder_id::text,
+                      summary, key_points, use_cases
                  from items where id = %s for update""",
             (item_id,),
         ).fetchone()
@@ -523,12 +525,13 @@ def process(item: dict) -> None:
             # supprimé, réécrit (note) ou relancé entre-temps : ce résultat est périmé, le worker repassera
             log.info("Traitement de %s abandonné : l'élément a changé pendant le traitement", item_id)
             return
-        keys = ("title", "category", "tags", "user_note", "space")
+        keys = ("title", "category", "tags", "user_note", "space", "summary", "key_points", "use_cases")
         card_built_with = [fields.get(k) for k in keys]
         meta_now = db.loads(current["metadata"]) or {}
         fields["user_note"], fields["space"] = current["user_note"], current["space"]
         if meta_now.get("manual_title") and current["title"]:
             fields["title"] = current["title"]
+        fields.update(_written_by_hand(meta_now, current))       # the card's text, maybe written while this ran
         if meta_now.get("user_tags") is not None:
             fields["tags"] = clean_tags(meta_now["user_tags"] + (enr.get("tags") or []))[:12]
         if current["category"] and current["space"] == "perso":
@@ -538,9 +541,8 @@ def process(item: dict) -> None:
         if meta_now.get("manual_folder"):       # filed by hand, maybe while this ran
             fields["folder_id"] = current["folder_id"]
         fields["metadata"] = {**fields["metadata"],
-                              **{k: meta_now[k] for k in ("manual_title", "user_tags", "manual_folder") if k in meta_now}}
-        fields["translations"] = _translations(enr, fields["title"],
-                                               bool(meta_now.get("manual_title") and current["title"]))
+                              **{k: meta_now[k] for k in MANUAL_KEYS if k in meta_now}}
+        fields["translations"] = _translations(enr, fields["title"], _manual(meta_now, current, fields["title"]))
         stale = card_built_with != [fields.get(k) for k in keys]
         c.execute(
             """update items set kind=%s, title=%s, source_url=%s, author=%s, author_url=%s, site_name=%s,
@@ -644,14 +646,39 @@ def startup_titles() -> None:
         log.warning("Titres non refaits", exc_info=True)
 
 
-def _translations(enr: dict, title: str | None, manual: bool = False) -> dict:
+# what the user set by hand on a card, kept through reprocessing
+MANUAL_KEYS = ("manual_title", "user_tags", "manual_folder", "manual_summary", "manual_key_points", "manual_use_cases")
+CARD_TEXT = ("summary", "key_points", "use_cases")      # the card's text Claude writes, which the user can rewrite
+
+
+def _written_by_hand(metadata: dict, row: dict) -> dict:
+    """The card's text the user wrote (« Modifier »), as `row` has it: kept instead of Claude's."""
+    out = {}
+    for field in CARD_TEXT:
+        value = row.get(field)
+        if field != "summary":
+            value = db.loads(value) or []
+        if metadata.get(f"manual_{field}") and value:
+            out[field] = value
+    return out
+
+
+def _manual(metadata: dict, row: dict, title: str | None) -> set[str]:
+    """The fields of the card written by hand, which get no translation."""
+    out = set(_written_by_hand(metadata, row))
+    if metadata.get("manual_title") and title:
+        out.add("title")
+    return out
+
+
+def _translations(enr: dict, title: str | None, manual: set[str] = frozenset()) -> dict:
     """Second-language card from the enrichment. Its title only when ours is Claude's: a source title (article,
-    video, paper) or one the user wrote stays the same in every language (`manual`: even when Claude, given it,
-    wrote it back)."""
+    video, paper) or one the user wrote stays the same in every language. Nor any field in `manual`, written by
+    hand (even a title Claude, given it, wrote back)."""
     out = {}
     for code, tr in (enr.get("translations") or {}).items():
-        tr = dict(tr)
-        if manual or title != enr.get("title"):
+        tr = {k: v for k, v in tr.items() if k not in manual}
+        if "title" in manual or title != enr.get("title"):
             tr.pop("title", None)
         if tr:
             out[code] = tr

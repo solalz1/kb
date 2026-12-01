@@ -454,8 +454,11 @@ def test_add_a_link(site):
 
 
 def test_add_with_a_title(site, tmp_path):
-    """A title given in the « + » is the card's, for a link and for a note; none in the journal, nor for several files."""
+    """A title given in the « + » (above the text) is the card's, for a link and for a note; none in the journal, nor
+    for several files."""
     page = site("/add")
+    title_box = page.get_by_label("Titre").bounding_box()
+    assert title_box["y"] + title_box["height"] <= page.get_by_label("Lien, idée ou citation").bounding_box()["y"]
     page.get_by_label("Lien, idée ou citation").fill("https://blog.ex.com/agents")
     page.get_by_label("Titre").fill("Ma lecture sur les benchmarks")
     page.get_by_role("button", name="Ajouter", exact=True).click()
@@ -486,8 +489,9 @@ def test_add_with_a_title(site, tmp_path):
 
 
 def test_edit_a_card_after_adding_it(site):
-    """« Modifier » on any card: a link's title and « Pourquoi », kept after « Retraiter »; a written note's
-    « Pourquoi »; a title written in English is the card's in French too."""
+    """« Modifier » on any card: a link's title and « Pourquoi », then its whole card (summary, key points, « Utile
+    pour », tags, folder), kept after « Retraiter »; a written note's « Pourquoi »; what is written in English is the
+    card's in French too."""
     from app import db, pipeline
 
     page = site("/")
@@ -536,6 +540,33 @@ def test_edit_a_card_after_adding_it(site):
     page.goto(f"/item/{article}")
     expect(page.get_by_role("heading", level=1)).to_have_text("Benchmarks d'agents : la méthode")
 
+    # the whole card: summary, key points, « Utile pour », tags, folder; kept after « Retraiter »
+    page.locator(".item-actions").get_by_role("link", name="Modifier").click()
+    expect(page.get_by_role("textbox", name="Résumé", exact=True)).to_have_value(re.compile(r"^Résumé de article"))
+    expect(page.get_by_label("Points clés")).to_have_value("Point A\nPoint B")
+    expect(page.get_by_label("Utile pour")).to_have_value("Utile pour tester la KB")
+    page.get_by_role("textbox", name="Résumé", exact=True).fill("Ma méthode pour mesurer un agent : de vraies tâches, et leur coût.")
+    page.get_by_label("Points clés").fill("- Des tâches réelles\n\n- Le coût par tâche")
+    page.get_by_label("Utile pour").fill("Le benchmark de mars")
+    page.get_by_label("Tags").fill("agents, benchmark-maison")
+    page.get_by_label("Dossier").select_option(label="ML")
+    page.get_by_role("button", name="Enregistrer").click()
+    expect(page).to_have_url(re.compile(rf"/item/{article}$"))
+    expect(page.locator(".item-summary").first).to_have_text("Ma méthode pour mesurer un agent : de vraies tâches, et leur coût.")
+    expect(page.locator("ul.points li")).to_have_text(["Des tâches réelles", "Le coût par tâche"])
+    expect(page.locator(".use-for")).to_have_text(["Le benchmark de mars"])
+    expect(page.locator(".pill", has_text="#benchmark-maison")).to_be_visible()
+    row = db.fetchone("""select summary, key_points, use_cases, tags, f.name as folder from items i
+                         left join folders f on f.id = i.folder_id where i.id = %s""", (article,))
+    assert row["key_points"] == ["Des tâches réelles", "Le coût par tâche"] and row["folder"] == "ML"
+    assert row["tags"][:2] == ["agents", "benchmark-maison"]
+    _api(page, "POST", f"/api/items/{article}/reprocess")
+    drain()
+    page.goto(f"/item/{article}")
+    expect(page.locator(".item-summary").first).to_have_text("Ma méthode pour mesurer un agent : de vraies tâches, et leur coût.")
+    expect(page.locator("ul.points li")).to_have_text(["Des tâches réelles", "Le coût par tâche"])
+    expect(page.locator(".use-for")).to_have_text(["Le benchmark de mars"])
+
     # a written note: « Modifier la note », its « Pourquoi » now changes too
     page.goto(f"/item/{ids['principle']}")
     page.get_by_role("link", name="Modifier la note").click()
@@ -550,12 +581,15 @@ def test_edit_a_card_after_adding_it(site):
     expect(en.get_by_role("heading", level=1)).to_contain_text("Generated title")
     en.locator(".item-actions").get_by_role("link", name="Edit").click()
     en.get_by_label("Title").fill("My reading notes")
+    en.get_by_role("textbox", name="Summary", exact=True).fill("What I took from it.")
     en.get_by_role("button", name="Save").click()
     expect(en.get_by_role("heading", level=1)).to_have_text("My reading notes")
+    expect(en.locator(".item-summary").first).to_have_text("What I took from it.")
     en.goto("/")
     expect(en.get_by_role("heading", name="My reading notes")).to_be_visible()
     page.goto(f"/item/{file}")
     expect(page.get_by_role("heading", level=1)).to_have_text("My reading notes")
+    expect(page.locator(".item-summary").first).to_have_text("What I took from it.")
 
 
 def test_add_a_blocked_article_with_its_text(site, monkeypatch):
