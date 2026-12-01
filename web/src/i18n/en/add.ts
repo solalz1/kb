@@ -35,4 +35,6 @@ export default {
   "Chaque jour a sa page : ": "Each day has its page: ",
   "ouvre le calendrier du journal": "open the journal's calendar",
   "Voir le jour": "See the day",
+  // the title of one's own
+  "Laisse vide : Claude en choisit un": "Leave empty: Claude picks one",
 } as Record<string, string>;

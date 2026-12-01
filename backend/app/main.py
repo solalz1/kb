@@ -561,6 +561,10 @@ def get_item(item_id: str, view: bool = True):
 class ItemPatch(BaseModel):
     title: str | None = None
     user_note: str | None = None
+    # the card's text, written by hand: kept through reprocessing (emptied: Claude writes it again)
+    summary: str | None = None
+    key_points: list[str] | None = None
+    use_cases: list[str] | None = None
     tags: list[str] | None = None
     pinned: bool | None = None
     archived: bool | None = None
@@ -609,14 +613,33 @@ def patch_item(item_id: str, patch: ItemPatch):
     if changes.get("entry_date"):
         sets.append("entry_date = %s")
         params.append(changes["entry_date"])
+    untranslated = []      # written by hand: the same in every language, the translated version is dropped
     if "title" in changes:
         title = (changes["title"] or "").strip()[:300] or None
+        if not title and (item["kind"] != "note" or item["input_url"] or item["file_path"]):
+            # only a written note can go back to a title Claude chooses: a link or a file would be left « Sans titre »
+            raise HTTPException(400, "Le titre ne peut pas être vide")
         sets.append("title = %s")
         params.append(title)
-        # a title written by hand is the same in every language: drop the translated one
-        sets.append("""translations = coalesce((select jsonb_object_agg(key, value - 'title')
-                                                from jsonb_each(translations)), '{}'::jsonb)""")
+        untranslated.append("title")
         meta["manual_title"] = bool(title)
+    if "summary" in changes:
+        summary = (changes["summary"] or "").strip()[:4000] or None
+        sets.append("summary = %s")
+        params.append(summary)
+        untranslated.append("summary")
+        meta["manual_summary"] = bool(summary)
+    for field in ("key_points", "use_cases"):
+        if field in changes:
+            lines = [x.strip()[:500] for x in changes[field] or [] if x and x.strip()][:20]
+            sets.append(f"{field} = %s")
+            params.append(db.jsonb(lines))
+            untranslated.append(field)
+            meta[f"manual_{field}"] = bool(lines)
+    if untranslated:
+        sets.append("""translations = coalesce((select jsonb_object_agg(key, value - %s::text[])
+                                                from jsonb_each(translations)), '{}'::jsonb)""")
+        params.append(untranslated)
     if "user_note" in changes:
         sets.append("user_note = %s")
         params.append((changes["user_note"] or "").strip() or None)
@@ -650,7 +673,7 @@ def patch_item(item_id: str, patch: ItemPatch):
         wake.set()      # résumé, tags, index et liens refaits par le worker
     elif kept:
         pipeline._background(pipeline.promote, item_id)    # filed, linked, into the wiki, its card redone
-    elif {"title", "user_note", "tags", "space", "category"} & changes.keys():
+    elif {"title", "user_note", "tags", "space", "category", "summary", "key_points", "use_cases"} & changes.keys():
         threading.Thread(target=pipeline.reembed_card, args=(item_id,), daemon=True).start()
     notion.wake()
     return {"ok": True, "requeued": requeue}

@@ -284,3 +284,110 @@ def test_queue_recovers_stale_items(clean_db):
     assert claimed["id"] == retry and claimed["attempts"] == 2      # repris après un redémarrage
     row = db.fetchone("select status, error from items where id = %s", (stuck,))
     assert row["status"] == "error" and "interrompu" in row["error"]  # pas de boucle infinie
+
+
+def test_titles_written_by_hand(client):
+    """A title given in the « + » (a link, a note, a file) is the card's, word for word and in every language, and
+    stays after « Retraiter »; one changed on the card too. Without one, Claude's (or the source's) title."""
+    from app import db
+
+    def card(item_id):
+        return db.fetchone("select title, translations, metadata from items where id = %s", (item_id,))
+
+    link = client.post("/api/ingest", json={"url": "https://blog.ex.com/rag-eval", "title": "  Mon guide RAG  "},
+                       headers=AUTH).json()["id"]
+    note = client.post("/api/ingest", json={"text": "Idée : un agent qui relit mes notes.", "title": "Idée d'agent"},
+                       headers=AUTH).json()["id"]
+    file = client.post("/api/ingest", files={"file": ("notes.txt", b"Des notes de lecture sur les agents.", "text/plain")},
+                       data={"title": "Lecture du soir"}, headers=AUTH).json()["id"]
+    plain = client.post("/api/ingest", json={"url": "https://cuisine.ex.com/tarte", "title": "   "},
+                        headers=AUTH).json()["id"]
+    drain()
+    for item_id, title in ((link, "Mon guide RAG"), (note, "Idée d'agent"), (file, "Lecture du soir")):
+        row = card(item_id)
+        assert row["title"] == title and row["metadata"]["manual_title"] is True
+        assert "title" not in (row["translations"].get("en") or {})      # the same title in English
+    assert card(plain)["title"] == "Recette de tarte aux pommes"         # empty: the source's, as before
+    assert not card(plain)["metadata"].get("manual_title")
+
+    # « Retraiter » keeps it
+    assert client.post(f"/api/items/{link}/reprocess", headers=AUTH).status_code == 200
+    drain()
+    assert card(link)["title"] == "Mon guide RAG"
+
+    # shared again with a title: a card whose title Claude chose takes it, one titled by hand keeps its own
+    r = client.post("/api/ingest", json={"url": "https://cuisine.ex.com/tarte", "title": "La tarte de mamie"},
+                    headers=AUTH).json()
+    assert r["items"][0]["duplicate"] and r["id"] == plain
+    row = card(plain)
+    assert row["title"] == "La tarte de mamie" and row["metadata"]["manual_title"] is True
+    assert "title" not in (row["translations"].get("en") or {})
+    client.post("/api/ingest", json={"url": "https://blog.ex.com/rag-eval", "title": "Autre titre"}, headers=AUTH)
+    assert card(link)["title"] == "Mon guide RAG"
+
+    # changed on the card
+    r = client.patch(f"/api/items/{link}", json={"title": "Évaluer un RAG, mon guide", "user_note": "pour le projet"},
+                     headers=AUTH)
+    assert r.status_code == 200
+    row = db.fetchone("select title, user_note from items where id = %s", (link,))
+    assert row["title"] == "Évaluer un RAG, mon guide" and row["user_note"] == "pour le projet"
+    client.post(f"/api/items/{link}/reprocess", headers=AUTH)
+    drain()
+    assert card(link)["title"] == "Évaluer un RAG, mon guide"
+
+    # a link or a file can't lose its title; a written note can (Claude gives it one again when rewritten)
+    for item_id in (link, file):
+        r = client.patch(f"/api/items/{item_id}", json={"title": "  "}, headers=AUTH)
+        assert r.status_code == 400 and "titre" in r.json()["detail"].lower()
+    assert card(link)["title"] == "Évaluer un RAG, mon guide"
+    assert client.patch(f"/api/items/{note}", json={"title": ""}, headers=AUTH).status_code == 200
+
+
+def test_whole_card_edited_by_hand(client):
+    """« Modifier » changes the whole card: summary, key points, « Utile pour », tags. What is written by hand stays
+    after « Retraiter » (even when written while it runs) and has no translation; emptied, Claude writes it again."""
+    from app import db, pipeline
+
+    item = client.post("/api/ingest", json={"url": "https://blog.ex.com/rag-eval"}, headers=AUTH).json()["id"]
+    drain()
+
+    def card():
+        return db.fetchone("select summary, key_points, use_cases, tags, translations, metadata from items where id = %s",
+                           (item,))
+
+    r = client.patch(f"/api/items/{item}", headers=AUTH, json={
+        "summary": "  Comment j'évalue un RAG.  ", "key_points": ["Précision du retrieval", "  ", "Fidélité"],
+        "use_cases": ["Mon projet RAG"], "tags": ["rag", "évaluation"]})
+    assert r.status_code == 200, r.text
+    row = card()
+    assert row["summary"] == "Comment j'évalue un RAG."
+    assert row["key_points"] == ["Précision du retrieval", "Fidélité"] and row["use_cases"] == ["Mon projet RAG"]
+    assert row["tags"][:2] == ["rag", "évaluation"]
+    for field in ("summary", "key_points", "use_cases"):
+        assert field not in row["translations"].get("en", {})         # the same text in English
+    assert row["metadata"]["manual_summary"] is row["metadata"]["manual_key_points"] is True
+
+    # « Retraiter » keeps it
+    client.post(f"/api/items/{item}/reprocess", headers=AUTH)
+    drain()
+    row = card()
+    assert row["summary"] == "Comment j'évalue un RAG." and row["key_points"] == ["Précision du retrieval", "Fidélité"]
+    assert row["use_cases"] == ["Mon projet RAG"] and "summary" not in row["translations"].get("en", {})
+
+    # written while « Retraiter » runs: kept too
+    client.post(f"/api/items/{item}/reprocess", headers=AUTH)
+    claimed = db.fetchone("select * from claim_next_item()")
+    client.patch(f"/api/items/{item}", json={"use_cases": ["Le benchmark de mars"]}, headers=AUTH)
+    pipeline.process(claimed)
+    assert card()["use_cases"] == ["Le benchmark de mars"]
+
+    # emptied: Claude writes them again at the next « Retraiter »
+    client.patch(f"/api/items/{item}", json={"summary": "", "key_points": []}, headers=AUTH)
+    row = card()
+    assert row["summary"] is None and row["key_points"] == [] and not row["metadata"]["manual_summary"]
+    client.post(f"/api/items/{item}/reprocess", headers=AUTH)
+    drain()
+    row = card()
+    assert row["summary"].startswith("Résumé de article") and row["key_points"] == ["Point A", "Point B"]
+    assert row["translations"]["en"]["summary"].startswith("Summary of the article")
+    assert row["use_cases"] == ["Le benchmark de mars"]

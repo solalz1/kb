@@ -5,7 +5,7 @@ import { cache, useQuery } from "../cache";
 import { openInClaude } from "../claude";
 import { Embed } from "../components/Embed";
 import { Lines, PageSkeleton } from "../components/Skeleton";
-import { IconBack, IconDownload, IconExternal, IconMore, IconPin, IconSpinner } from "../icons";
+import { IconBack, IconDownload, IconEdit, IconExternal, IconMore, IconPin, IconSpinner } from "../icons";
 import { fullDate, genreLabel, hostOf, sourceLabel } from "../kinds";
 import { localized, locale, t, tServer } from "../i18n";
 import { useDesktop } from "../layout";
@@ -130,7 +130,13 @@ export default function ItemPage() {
   const ready = item.status === "ready";
   const content = !writtenNote && item.content ? item.content : "";
   const back = perso ? t("Perso") : item.space === "hn" ? "HN" : t("Veille");
+  // its title and « Pourquoi » (and a written note's text); the HN space's stories stay as the morning brought them
+  const edit = item.space === "hn" ? null : {
+    href: writtenNote ? `/note/${item.id}/edit` : `/item/${item.id}/edit`,
+    label: writtenNote ? t("Modifier la note") : t("Modifier"),
+  };
   const tools = [
+    ...(edit ? [{ label: edit.label, run: () => { setMenu(false); nav(edit.href); } }] : []),
     { label: item.pinned ? t("Désépingler") : t("Épingler"), run: () => { setMenu(false); update({ pinned: !item.pinned }); } },
     // the HN page has no archives to find an archived story in again: keep it in Veille, or delete it
     ...(item.space !== "hn" || item.archived
@@ -201,18 +207,22 @@ export default function ItemPage() {
         {!writtenNote && shown.summary && <p className="item-summary">{shown.summary}</p>}
 
         <div className="item-actions">
-          {writtenNote && <Link className="btn primary primary-action" to={`/note/${item.id}/edit`}>{t("Modifier la note")}</Link>}
+          {writtenNote && edit && <Link className="btn primary primary-action" to={edit.href}>{edit.label}</Link>}
           {item.source_url && (
             <a className="btn primary primary-action" href={item.source_url} target="_blank" rel="noreferrer"><IconExternal size={18} /> {sourceLabel(item.kind)}</a>
           )}
           {hn && <button type="button" className="btn" onClick={() => moveTo("main")}>{t("Garder dans la Veille")}</button>}
-          {ready && (
+          {(ready || (edit && !writtenNote)) && (
             <div className="more">
-              {perso
+              {ready && (perso
                 ? <Link className="btn" to="/ask?mode=advice">{t("Demander conseil")}</Link>
-                : <Link className="btn" to={`/ask?about=${item.id}`}>{t("Poser une question")}</Link>}
-              <button className="btn" onClick={dig}>{t("Creuser dans Claude")}</button>
-              {item.file_url && <a className="btn" href={item.file_url} target="_blank" rel="noreferrer"><IconDownload size={16} /> {item.file_name || t("Fichier original")}</a>}
+                : <Link className="btn" to={`/ask?about=${item.id}`}>{t("Poser une question")}</Link>)}
+              {ready && <button className="btn" onClick={dig}>{t("Creuser dans Claude")}</button>}
+              {ready && item.file_url && <a className="btn" href={item.file_url} target="_blank" rel="noreferrer"><IconDownload size={16} /> {item.file_name || t("Fichier original")}</a>}
+              {/* a written note has its « Modifier la note » above; alone on its row when the others leave it one */}
+              {edit && !writtenNote && (
+                <Link className={`btn${!ready || !item.file_url ? " wide" : ""}`} to={edit.href}><IconEdit size={16} /> {edit.label}</Link>
+              )}
             </div>
           )}
         </div>

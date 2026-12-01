@@ -453,6 +453,145 @@ def test_add_a_link(site):
     expect(page.get_by_role("heading", name="Mesurer un agent sur de vraies tâches")).to_be_visible()
 
 
+def test_add_with_a_title(site, tmp_path):
+    """A title given in the « + » (above the text) is the card's, for a link and for a note; none in the journal, nor
+    for several files."""
+    page = site("/add")
+    title_box = page.get_by_label("Titre").bounding_box()
+    assert title_box["y"] + title_box["height"] <= page.get_by_label("Lien, idée ou citation").bounding_box()["y"]
+    page.get_by_label("Lien, idée ou citation").fill("https://blog.ex.com/agents")
+    page.get_by_label("Titre").fill("Ma lecture sur les benchmarks")
+    page.get_by_role("button", name="Ajouter", exact=True).click()
+    expect(page.get_by_role("status")).to_contain_text("Ajouté à ta KB ✓")
+    expect(page.get_by_label("Titre")).to_have_value("")
+    page.get_by_label("Lien, idée ou citation").fill("Un agent qui relit mes notes chaque dimanche.")
+    page.get_by_label("Titre").fill("Idée du dimanche")
+    page.get_by_role("button", name="Ajouter", exact=True).click()
+    expect(page.get_by_role("status")).to_contain_text("Ajouté à ta KB ✓")
+    drain()
+    page.goto("/")
+    expect(page.get_by_role("heading", name="Ma lecture sur les benchmarks")).to_be_visible()
+    expect(page.get_by_role("heading", name="Idée du dimanche")).to_be_visible()
+    expect(page.get_by_role("heading", name="Mesurer un agent sur de vraies tâches")).to_have_count(0)
+
+    page.goto("/add")
+    expect(page.get_by_label("Titre")).to_be_visible()
+    page.get_by_role("group", name="Espace").get_by_role("button", name="Journal").click()
+    expect(page.get_by_label("Titre")).to_have_count(0)
+    page.get_by_role("group", name="Espace").get_by_role("button", name="Veille").click()
+    files = [tmp_path / "un.txt", tmp_path / "deux.txt"]
+    for f in files:
+        f.write_text("Des notes de lecture.")
+    page.locator("input[type=file]").set_input_files([str(f) for f in files])
+    expect(page.get_by_label("Titre")).to_have_count(0)
+    page.locator(".files div", has_text="deux.txt").get_by_role("button", name="Retirer").click()
+    expect(page.get_by_label("Titre")).to_be_visible()      # one file: its title
+
+
+def test_edit_a_card_after_adding_it(site):
+    """« Modifier » on any card: a link's title and « Pourquoi », then its whole card (summary, key points, « Utile
+    pour », tags, folder), kept after « Retraiter »; a written note's « Pourquoi »; what is written in English is the
+    card's in French too."""
+    from app import db, pipeline
+
+    page = site("/")
+    ids = _seed(page)
+    article = ids["article"]
+    page.goto(f"/item/{article}")
+    heading = page.get_by_role("heading", level=1)
+    expect(heading).to_have_text("Mesurer un agent sur de vraies tâches")
+    page.get_by_role("button", name="Plus d'actions").click()          # on a phone, in ••• too
+    expect(page.get_by_role("menuitem", name="Modifier")).to_be_visible()
+    page.keyboard.press("Escape")
+    page.locator(".item-actions").get_by_role("link", name="Modifier").click()
+    expect(page.get_by_role("heading", name="Modifier", exact=True)).to_be_visible()
+    title, why = page.get_by_label("Titre"), page.get_by_label("Pourquoi tu gardes ça ?")
+    expect(title).to_have_value("Mesurer un agent sur de vraies tâches")
+    expect(why).to_have_value("pour mon benchmark")
+
+    # an empty title: said, and nothing saved
+    title.fill("  ")
+    page.get_by_role("button", name="Enregistrer").click()
+    expect(page.locator(".error-box")).to_contain_text("Donne-lui un titre")
+    # « Annuler » changes nothing
+    title.fill("Autre chose")
+    page.get_by_role("button", name="Annuler").click()
+    expect(heading).to_have_text("Mesurer un agent sur de vraies tâches")
+    row = db.fetchone("select title, user_note from items where id = %s", (article,))
+    assert row["title"] == "Mesurer un agent sur de vraies tâches" and row["user_note"] == "pour mon benchmark"
+
+    page.locator(".item-actions").get_by_role("link", name="Modifier").click()
+    page.get_by_label("Titre").fill("Benchmarks d'agents : la méthode")
+    page.get_by_label("Pourquoi tu gardes ça ?").fill("pour le benchmark de mars")
+    page.get_by_role("button", name="Enregistrer").click()
+    expect(page).to_have_url(re.compile(rf"/item/{article}$"))
+    expect(heading).to_have_text("Benchmarks d'agents : la méthode")
+    expect(page.locator(".why-box textarea")).to_have_value("pour le benchmark de mars")
+    page.goto("/")
+    expect(page.get_by_role("heading", name="Benchmarks d'agents : la méthode")).to_be_visible()
+    # the search finds it by its new title once its card is indexed again
+    _wait_for(lambda: "la méthode" in (db.fetchone(
+        "select content from chunks where item_id = %s and chunk_index = -1", (article,)) or {}).get("content", ""), page)
+    page.locator(".search input").fill("méthode")
+    expect(page.locator(".fiche:not(.sk-card)", has_text="Benchmarks d'agents : la méthode")).to_be_visible()
+    # « Retraiter » keeps it
+    _api(page, "POST", f"/api/items/{article}/reprocess")
+    drain()
+    page.goto(f"/item/{article}")
+    expect(page.get_by_role("heading", level=1)).to_have_text("Benchmarks d'agents : la méthode")
+
+    # the whole card: summary, key points, « Utile pour », tags, folder; kept after « Retraiter »
+    page.locator(".item-actions").get_by_role("link", name="Modifier").click()
+    expect(page.get_by_role("textbox", name="Résumé", exact=True)).to_have_value(re.compile(r"^Résumé de article"))
+    expect(page.get_by_label("Points clés")).to_have_value("Point A\nPoint B")
+    expect(page.get_by_label("Utile pour")).to_have_value("Utile pour tester la KB")
+    page.get_by_role("textbox", name="Résumé", exact=True).fill("Ma méthode pour mesurer un agent : de vraies tâches, et leur coût.")
+    page.get_by_label("Points clés").fill("- Des tâches réelles\n\n- Le coût par tâche")
+    page.get_by_label("Utile pour").fill("Le benchmark de mars")
+    page.get_by_label("Tags").fill("agents, benchmark-maison")
+    page.get_by_label("Dossier").select_option(label="ML")
+    page.get_by_role("button", name="Enregistrer").click()
+    expect(page).to_have_url(re.compile(rf"/item/{article}$"))
+    expect(page.locator(".item-summary").first).to_have_text("Ma méthode pour mesurer un agent : de vraies tâches, et leur coût.")
+    expect(page.locator("ul.points li")).to_have_text(["Des tâches réelles", "Le coût par tâche"])
+    expect(page.locator(".use-for")).to_have_text(["Le benchmark de mars"])
+    expect(page.locator(".pill", has_text="#benchmark-maison")).to_be_visible()
+    row = db.fetchone("""select summary, key_points, use_cases, tags, f.name as folder from items i
+                         left join folders f on f.id = i.folder_id where i.id = %s""", (article,))
+    assert row["key_points"] == ["Des tâches réelles", "Le coût par tâche"] and row["folder"] == "ML"
+    assert row["tags"][:2] == ["agents", "benchmark-maison"]
+    _api(page, "POST", f"/api/items/{article}/reprocess")
+    drain()
+    page.goto(f"/item/{article}")
+    expect(page.locator(".item-summary").first).to_have_text("Ma méthode pour mesurer un agent : de vraies tâches, et leur coût.")
+    expect(page.locator("ul.points li")).to_have_text(["Des tâches réelles", "Le coût par tâche"])
+    expect(page.locator(".use-for")).to_have_text(["Le benchmark de mars"])
+
+    # a written note: « Modifier la note », its « Pourquoi » now changes too
+    page.goto(f"/item/{ids['principle']}")
+    page.get_by_role("link", name="Modifier la note").click()
+    page.get_by_label("Pourquoi tu gardes ça ?").fill("ce que je veux être")
+    page.get_by_role("button", name="Enregistrer").click()
+    expect(page.locator(".why-box")).to_have_text("ce que je veux être")
+
+    # a file's card in English: the title written there is the card's in both languages
+    file = pipeline.ingest(file=(b"Des notes de lecture sur les agents.", "notes.txt", "text/plain"))["id"]
+    drain()
+    en = site(f"/item/{file}", lang="en")
+    expect(en.get_by_role("heading", level=1)).to_contain_text("Generated title")
+    en.locator(".item-actions").get_by_role("link", name="Edit").click()
+    en.get_by_label("Title").fill("My reading notes")
+    en.get_by_role("textbox", name="Summary", exact=True).fill("What I took from it.")
+    en.get_by_role("button", name="Save").click()
+    expect(en.get_by_role("heading", level=1)).to_have_text("My reading notes")
+    expect(en.locator(".item-summary").first).to_have_text("What I took from it.")
+    en.goto("/")
+    expect(en.get_by_role("heading", name="My reading notes")).to_be_visible()
+    page.goto(f"/item/{file}")
+    expect(page.get_by_role("heading", level=1)).to_have_text("My reading notes")
+    expect(page.locator(".item-summary").first).to_have_text("What I took from it.")
+
+
 def test_add_a_blocked_article_with_its_text(site, monkeypatch):
     """A site that refuses the server (Medium): pasting the link then the article's text in Ajouter still saves it."""
     from app import db
