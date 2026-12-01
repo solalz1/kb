@@ -86,6 +86,7 @@ const router = createBrowserRouter([{
     { path: "/note/new", element: <NoteEditor key="new" /> },
     { path: "/note/:id/edit", element: <NoteEditor key="edit" /> },
     { path: "/item/:id", element: <ItemPage /> },
+    { path: "/item/:id/edit", element: <NoteEditor key="edit" /> },
     { path: "/wiki", element: <Wiki /> },
     { path: "/wiki/:slug", element: <WikiPage /> },
     { path: "/ask", element: <Ask /> },

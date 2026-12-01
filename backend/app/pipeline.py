@@ -231,6 +231,9 @@ def ingest(
         if existing and hn:     # the daily HN run never touches what is already in the KB
             return {"id": str(existing["id"]), "status": existing["status"], "duplicate": True}
         if existing:
+            if title and not (db.loads(existing["metadata"]) or {}).get("manual_title"):
+                # shared again with a title: it replaces the one Claude chose (never one written by hand)
+                set_manual_title(str(existing["id"]), title)
             if note and note not in (existing["user_note"] or ""):
                 merged = f"{existing['user_note']}\n{note}" if existing["user_note"] else note
                 db.execute("update items set user_note = %s where id = %s", (merged, existing["id"]))
@@ -277,6 +280,18 @@ def ingest(
                            entry_date=entry_date)
 
     raise ValueError("Envoie une URL, un texte ou un fichier")
+
+
+def set_manual_title(item_id: str, title: str) -> None:
+    """A title written by hand: the card's, kept through reprocessing, and the same in every language (the translated
+    one is dropped)."""
+    db.execute(
+        """update items set title = %s,
+                  translations = coalesce((select jsonb_object_agg(key, value - 'title') from jsonb_each(translations)),
+                                          '{}'::jsonb),
+                  metadata = metadata || '{"manual_title": true}'::jsonb
+            where id = %s""",
+        (title[:300], item_id))
 
 
 def _journal_day(value: date | str | None) -> date:
@@ -487,7 +502,7 @@ def process(item: dict) -> None:
         "user_note": item.get("user_note"),
         "space": space,
         "category": category,
-        "translations": _translations(enr, title),
+        "translations": _translations(enr, title, bool(metadata.get("manual_title") and item.get("title"))),
         "folder_id": item.get("folder_id") if manual_folder or is_hn else folders.id_for(enr.get("folder")),
     }
 
@@ -524,7 +539,8 @@ def process(item: dict) -> None:
             fields["folder_id"] = current["folder_id"]
         fields["metadata"] = {**fields["metadata"],
                               **{k: meta_now[k] for k in ("manual_title", "user_tags", "manual_folder") if k in meta_now}}
-        fields["translations"] = _translations(enr, fields["title"])
+        fields["translations"] = _translations(enr, fields["title"],
+                                               bool(meta_now.get("manual_title") and current["title"]))
         stale = card_built_with != [fields.get(k) for k in keys]
         c.execute(
             """update items set kind=%s, title=%s, source_url=%s, author=%s, author_url=%s, site_name=%s,
@@ -628,13 +644,14 @@ def startup_titles() -> None:
         log.warning("Titres non refaits", exc_info=True)
 
 
-def _translations(enr: dict, title: str | None) -> dict:
+def _translations(enr: dict, title: str | None, manual: bool = False) -> dict:
     """Second-language card from the enrichment. Its title only when ours is Claude's: a source title (article,
-    video, paper) or one the user wrote stays the same in every language."""
+    video, paper) or one the user wrote stays the same in every language (`manual`: even when Claude, given it,
+    wrote it back)."""
     out = {}
     for code, tr in (enr.get("translations") or {}).items():
         tr = dict(tr)
-        if title != enr.get("title"):
+        if manual or title != enr.get("title"):
             tr.pop("title", None)
         if tr:
             out[code] = tr

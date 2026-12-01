@@ -20,6 +20,7 @@ export default function Add() {
   const nav = useNavigate();
   const [value, setValue] = useState(params.get("url") || params.get("text") || "");
   const [note, setNote] = useState("");
+  const [title, setTitle] = useState("");
   const [space, setSpace] = useState<Place>(() => placeOf(params.get("space")));
   // computed once: a page left open past midnight keeps the day it showed
   const [todayKey] = useState(() => keyOf(new Date()));
@@ -29,6 +30,7 @@ export default function Add() {
   const [folder, setFolder] = useState(params.get("folder") || "");
   const folders = useQuery(keys.folders, api.folders).data?.folders ?? [];
   const [files, setFiles] = useState<File[]>([]);
+  const titled = !journal && files.length <= 1;
   const [over, setOver] = useState(false);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);   // upload fraction, null when not uploading
@@ -67,12 +69,15 @@ export default function Add() {
         : space === "perso" ? { space, ...(category ? { category } : {}) } : {};
       if (folder && !journal) where.folder = folder;
       const why = journal ? "" : note.trim();
+      // a title of one's own: not for the journal (it shows the text) nor for several files at once
+      const named = titled ? title.trim() : "";
       const text = value.trim();
       const isUrl = /^https?:\/\/\S+$/i.test(text);
       if (files.length) {
         const form = new FormData();
         files.forEach((f) => form.append("file", f, f.name));
         if (why) form.append("note", why);
+        if (named) form.append("title", named);
         if (text) form.append("text", text);
         Object.entries(where).forEach(([k, v]) => form.append(k, v));
         setProgress(0);
@@ -82,12 +87,13 @@ export default function Add() {
         const note = await api.createNote({ content: text, space: "perso", category: "journal", entry_date: day });
         res = { message: "Ajouté à ton journal ✓", id: note.id, items: [] };
       } else {
-        res = await api.ingest(isUrl ? { url: text, note: why, ...where } : { text, note: why, ...where });
+        const sent = { note: why, ...where, ...(named ? { title: named } : {}) };
+        res = await api.ingest(isUrl ? { url: text, ...sent } : { text, ...sent });
       }
       const fresh = !res.items.some((i) => i.duplicate);
       setDone({ message: journal && fresh ? t("Ajouté à ton journal ✓") : tServer(res.message), id: res.id,
                 day: journal ? day : undefined });
-      setValue(""); setNote(""); setFiles([]);
+      setValue(""); setNote(""); setTitle(""); setFiles([]);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -114,6 +120,15 @@ export default function Add() {
                   style={{ fontSize: 19, padding: "14px 16px", borderRadius: 14, resize: "none" }}
                   placeholder={journal ? t("Ce qui s'est passé, ce que tu as ressenti, ce que tu retiens…") : t("Colle un lien, ou écris directement…")} />
       </label>
+
+      {titled && (
+        <label className="stack">
+          <span className="label">{t("Titre")} <span className="opt">{t("facultatif")}</span></span>
+          <input className="field" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300}
+                 style={{ height: 50, borderRadius: 14, padding: "0 16px", fontSize: 16 }}
+                 placeholder={t("Laisse vide : Claude en choisit un")} />
+        </label>
+      )}
 
       <div className="stack-8">
         <button type="button" className={`drop${over ? " over" : ""}`} onClick={() => picker.current?.click()}

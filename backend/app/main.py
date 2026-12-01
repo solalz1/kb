@@ -611,6 +611,9 @@ def patch_item(item_id: str, patch: ItemPatch):
         params.append(changes["entry_date"])
     if "title" in changes:
         title = (changes["title"] or "").strip()[:300] or None
+        if not title and (item["kind"] != "note" or item["input_url"] or item["file_path"]):
+            # only a written note can go back to a title Claude chooses: a link or a file would be left « Sans titre »
+            raise HTTPException(400, "Le titre ne peut pas être vide")
         sets.append("title = %s")
         params.append(title)
         # a title written by hand is the same in every language: drop the translated one

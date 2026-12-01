@@ -3,18 +3,19 @@ import { useParams, useSearchParams } from "react-router-dom";
 import { api, type ItemDetail, type Space } from "../api";
 import { cache } from "../cache";
 import { PageSkeleton } from "../components/Skeleton";
-import { t } from "../i18n";
+import { localized, t } from "../i18n";
 import { IconBack, IconLock, IconSpinner } from "../icons";
 import { useNavigate } from "../nav";
 import { CATEGORIES, categoryOf, isEditableNote, spaceHome } from "../perso";
-import { keys } from "../queries";
+import { keys, patchItem } from "../queries";
 import { canGoBack } from "../motion";
 import { dayLabel, isDayKey, keyOf, parseKey } from "../days";
 
 const DRAFT_KEY = "kb_note_draft";
 
-/** `day`: the journal day a journal note belongs to (YYYY-MM-DD; today if not set). */
-interface Draft { title: string; content: string; space: Space; category: string; tags: string; day?: string }
+/** `day`: the journal day a journal note belongs to (YYYY-MM-DD; today if not set). `why`: « Pourquoi tu gardes
+ * ça ? », changed when editing. */
+interface Draft { title: string; content: string; space: Space; category: string; tags: string; day?: string; why?: string }
 
 function readDraft(): Draft | null {
   try { return JSON.parse(localStorage.getItem(DRAFT_KEY) || "null"); } catch { return null; }
@@ -23,7 +24,13 @@ function writeDraft(d: Draft | null) {
   try { d ? localStorage.setItem(DRAFT_KEY, JSON.stringify(d)) : localStorage.removeItem(DRAFT_KEY); } catch { /* storage unavailable */ }
 }
 
-/** Write (or rewrite) a note: a principle, a value, a lesson, the journal… or a plain note in Veille. */
+/** The card in other languages without its translated title: the one written by hand replaces it. */
+const withoutTitle = (tr: ItemDetail["translations"]) =>
+  tr && Object.fromEntries(Object.entries(tr).map(([code, x]) => [code, { ...x, title: null }]));
+
+/** Write (or rewrite) a note: a principle, a value, a lesson, the journal… or a plain note in Veille. Also edits any
+ * other card (/item/:id/edit): a link's, a tweet's, a file's title and its « Pourquoi », the rest being read at the
+ * source. */
 export default function NoteEditor() {
   const { id } = useParams();
   const [params] = useSearchParams();
@@ -44,6 +51,10 @@ export default function NoteEditor() {
   const [form, setForm] = useState<Draft>(() => (hasDraft ? draft! : fresh()));
   const [restored, setRestored] = useState(hasDraft);
   const [original, setOriginal] = useState<ItemDetail | null>(null);
+  // a note written by hand (or a new one); otherwise a card read at its source, whose text isn't the user's
+  const written = !original || isEditableNote(original);
+  // the title as its page shows it, in the interface's language
+  const shownTitle = original ? localized(original).title ?? "" : "";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const box = useRef<HTMLTextAreaElement>(null);
@@ -53,9 +64,9 @@ export default function NoteEditor() {
     if (!id) return;
     const cached = cache.fresh(keys.item(id), 10_000) ? cache.peek<ItemDetail>(keys.item(id)) : undefined;
     (cached ? Promise.resolve(cached) : api.item(id, false)).then((it) => {
-      if (!isEditableNote(it)) { setError(t("Seules les notes écrites se modifient ici. Pour un lien ou un fichier, change le titre, la note ou les tags depuis sa fiche.")); return; }
       setOriginal(it);
-      setForm({ title: it.title ?? "", content: it.content ?? it.input_text ?? "", space: it.space, category: it.category ?? "", tags: "",
+      setForm({ title: localized(it).title ?? "", content: isEditableNote(it) ? it.content ?? it.input_text ?? "" : "",
+                space: it.space, category: it.category ?? "", tags: "", why: it.user_note ?? "",
                 // a note filed in the journal now belongs to the day it was written, unless another is picked
                 day: it.entry_date ?? keyOf(new Date(it.created_at)) });
     }).catch((e) => setError(e.message));
@@ -77,18 +88,31 @@ export default function NoteEditor() {
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.content.trim()) { setError(t("Écris quelque chose avant d'enregistrer.")); return; }
+    if (written && !form.content.trim()) { setError(t("Écris quelque chose avant d'enregistrer.")); return; }
+    // a link or a file keeps a title: left empty, its card would say « Sans titre »
+    if (!written && !form.title.trim()) { setError(t("Donne-lui un titre : un lien ou un fichier ne reste pas sans titre.")); return; }
     setBusy(true);
     try {
       if (editing && original) {
         const body: Parameters<typeof api.patch>[1] = {};
-        if (form.title.trim() !== (original.title ?? "")) body.title = form.title.trim();
-        if (form.content.trim() !== (original.content ?? original.input_text ?? "").trim()) body.content = form.content.trim();
-        if (form.space !== original.space) body.space = form.space;
-        if ((form.category || null) !== (original.category || null)) body.category = form.category || null;
-        // a journal note moved to another day (or just filed in the journal: the day picked, if one was)
-        if (journal && form.day && form.day !== (original.entry_date ?? undefined)) body.entry_date = form.day;
-        if (Object.keys(body).length) await api.patch(original.id, body);
+        if (form.title.trim() !== shownTitle.trim()) body.title = form.title.trim();
+        if ((form.why ?? "").trim() !== (original.user_note ?? "").trim()) body.user_note = (form.why ?? "").trim();
+        if (written) {
+          if (form.content.trim() !== (original.content ?? original.input_text ?? "").trim()) body.content = form.content.trim();
+          if (form.space !== original.space) body.space = form.space;
+          if ((form.category || null) !== (original.category || null)) body.category = form.category || null;
+          // a journal note moved to another day (or just filed in the journal: the day picked, if one was)
+          if (journal && form.day && form.day !== (original.entry_date ?? undefined)) body.entry_date = form.day;
+        }
+        if (Object.keys(body).length) {
+          await api.patch(original.id, body);
+          // its page and the lists show the new title and « Pourquoi » at once; a title written by hand is the same
+          // in every language
+          patchItem(original.id, {
+            ...(body.title !== undefined ? { title: body.title || null, translations: withoutTitle(original.translations) } : {}),
+            ...(body.user_note !== undefined ? { user_note: body.user_note || null } : {}),
+          });
+        }
         nav(`/item/${original.id}`, { replace: true });
       } else {
         const tags = form.tags.split(",").map((x) => x.trim()).filter(Boolean);
@@ -112,6 +136,14 @@ export default function NoteEditor() {
     leave();
   };
 
+  const whyField = (
+    <label className="stack">
+      <span className="label">{t("Pourquoi tu gardes ça ?")} <span className="opt">{t("facultatif")}</span></span>
+      <textarea className="field serif" rows={2} value={form.why ?? ""} onChange={(e) => set("why", e.target.value)}
+                placeholder={t("Une phrase suffit.")} style={{ resize: "none" }} />
+    </label>
+  );
+
   if (editing && !original && !error) {
     return <div className="page"><PageSkeleton /></div>;
   }
@@ -119,7 +151,7 @@ export default function NoteEditor() {
   return (
     <div className="page tight">
       <button className="back" onClick={editing ? discard : leave}><IconBack size={18} /> {perso ? t("Perso") : t("Veille")}</button>
-      <h1 className="title">{editing ? t("Modifier la note") : t("Nouvelle note")}</h1>
+      <h1 className="title">{!editing ? t("Nouvelle note") : written ? t("Modifier la note") : t("Modifier")}</h1>
 
       {error && <div className="error-box">{error}</div>}
       {restored && (
@@ -128,7 +160,22 @@ export default function NoteEditor() {
           <button type="button" className="linkish" onClick={() => { setForm(fresh()); setRestored(false); }}>{t("Repartir d'une page blanche")}</button>
         </div>
       )}
-      {(!editing || original) && (
+      {editing && original && !written && (
+        <form onSubmit={save} className="column" style={{ gap: 16 }}>
+          <label className="stack">
+            <span className="label">{t("Titre")}</span>
+            <input className="field" value={form.title} onChange={(e) => set("title", e.target.value)} maxLength={300}
+                   style={{ height: 50, borderRadius: 14, padding: "0 16px", fontSize: 17 }} />
+          </label>
+          {whyField}
+          <div className="editor-actions">
+            <button className="btn primary" type="submit" disabled={busy}>{busy && <IconSpinner size={15} />} {t("Enregistrer")}</button>
+            <button className="btn ghost" type="button" onClick={discard}>{t("Annuler")}</button>
+            <span className="hint right">{t("Ton titre reste, même après « Retraiter ».")}</span>
+          </div>
+        </form>
+      )}
+      {(!editing || (original && written)) && (
         <form onSubmit={save} className="column" style={{ gap: 16 }}>
           <div className="inline-row">
             <div className="seg" role="group" aria-label={t("Espace")}>
@@ -172,6 +219,9 @@ export default function NoteEditor() {
             )}
             {perso && !form.category && <p className="hint">{t("Sans catégorie, Claude en choisit une à l'enregistrement.")}</p>}
           </div>
+
+          {/* the journal shows a note's text: no « Pourquoi » there, unless the note already had one */}
+          {editing && (!journal || original?.user_note) && whyField}
 
           {!editing && (
             <label className="stack">

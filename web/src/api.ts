@@ -535,7 +535,7 @@ export const api = {
   journalDay: (day: string) => request<{ date: string; entries: JournalEntry[]; echoes?: JournalEcho[] }>(`/api/journal/${day}`),
   reprocess: (id: string) => request<{ ok: boolean }>(`/api/items/${id}/reprocess`, { method: "POST" }),
   ingest: (body: { url?: string; text?: string; note?: string; space?: Space; category?: string; folder?: string;
-                   entry_date?: string }) =>
+                   entry_date?: string; title?: string }) =>
     request<IngestResult>("/api/ingest", { method: "POST", body: JSON.stringify(body) }),
   uploadFiles: upload,
   tags: (space?: Space) => request<{ tag: string; count: number }[]>(`/api/tags${qs({ space })}`),

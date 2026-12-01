@@ -153,6 +153,10 @@ export default {
   "Sans catégorie, Claude en choisit une à l'enregistrement.": "Without a category, Claude picks one when you save.",
   "Titre": "Title",
   "Titre (facultatif, sinon Claude en propose un)": "Title (optional, otherwise Claude suggests one)",
+  // editing a link's or a file's card
+  "Donne-lui un titre : un lien ou un fichier ne reste pas sans titre.": "Give it a title: a link or a file can't be left without one.",
+  "Ton titre reste, même après « Retraiter ».": "Your title stays, even after “Reprocess”.",
+  "Le titre ne peut pas être vide": "The title can't be empty",
   "Texte": "Text",
   "Écris librement : une idée, une leçon, un objectif, une réflexion…": "Write freely: an idea, a lesson, a goal, a reflection…",
   "Une idée, un compte rendu, une citation…": "An idea, meeting notes, a quote…",
