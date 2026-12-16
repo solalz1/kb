@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import threading
 from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 from typing import Any, Iterator, Sequence
 
 from psycopg import Connection
@@ -65,6 +66,24 @@ def fetchone(sql: str, params: Sequence[Any] | dict | None = None) -> dict | Non
 def execute(sql: str, params: Sequence[Any] | dict | None = None) -> None:
     with conn() as c:
         c.execute(sql, params)
+
+
+def acquire_lease(key: str, holder: str, seconds: int) -> bool:
+    """One background worker at a time (`key` in kb_settings), even while two containers run side by side during a
+    deploy. The holder calls it again to renew."""
+    return bool(fetchone(
+        """insert into kb_settings (key, value) values (%(key)s, %(value)s)
+           on conflict (key) do update set value = excluded.value, updated_at = now()
+           where kb_settings.value->>'holder' = %(holder)s
+              or (kb_settings.value->>'until')::timestamptz < now()
+           returning key""",
+        {"key": key, "holder": holder,
+         "value": jsonb({"holder": holder,
+                         "until": (datetime.now(timezone.utc) + timedelta(seconds=seconds)).isoformat()})}))
+
+
+def release_lease(key: str, holder: str) -> None:
+    execute("delete from kb_settings where key = %s and value->>'holder' = %s", (key, holder))
 
 
 def vec(values: Sequence[float]) -> str:

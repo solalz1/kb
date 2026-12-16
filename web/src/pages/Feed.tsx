@@ -7,7 +7,7 @@ import { Fiche, ResurfaceCard, ResurfaceNote } from "../components/Fiche";
 import { CardsSkeleton } from "../components/Skeleton";
 import { SwipeRow, type SwipeAction, type SwipeSide } from "../components/Swipe";
 import { t } from "../i18n";
-import { IconArchive, IconBack, IconCalendar, IconCheck, IconClose, IconDown, IconEdit, IconFeed, IconFolder, IconNews, IconPin, IconSearch, IconSettings, IconTodo, IconTrash, IconWiki } from "../icons";
+import { IconArchive, IconBack, IconCalendar, IconCheck, IconClose, IconDown, IconEdit, IconFeed, IconFolder, IconNews, IconPaper, IconPin, IconSearch, IconSettings, IconTodo, IconTrash, IconWiki } from "../icons";
 import { KIND_FILTERS, fullDate, kindsOf } from "../kinds";
 import { useDesktop } from "../layout";
 import { useFlip } from "../motion";
@@ -332,6 +332,7 @@ export default function Feed({ space }: { space?: Space }) {
             {headCount && <span className="feed-count desk-only">{headCount}</span>}
             <Link className="icon-link" to="/hn" aria-label="HN"><IconNews size={22} /></Link>
             <Link className="icon-link" to="/wiki" aria-label={t("Wiki")}><IconWiki size={22} /></Link>
+            <Link className="icon-link" to="/papers" aria-label={t("Papiers")}><IconPaper size={22} /></Link>
             <Link className="icon-link" to="/folders" aria-label={t("Dossiers")}><IconFolder size={22} /></Link>
             <Link className="icon-link" to="/todo" aria-label={pending > 0 ? t("À faire, {n} en attente", { n: pending }) : t("À faire")}>
               <IconTodo size={22} />{pending > 0 && <span className="badge">{pending}</span>}

@@ -10,7 +10,7 @@ import uuid
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from . import db, embeddings, folders, llm, notion, storage, urls, wiki
+from . import db, embeddings, folders, llm, notion, papers, storage, urls, wiki
 from .chunking import chunk_text
 from .config import get_settings
 from .extractors import ExtractionError, Extracted, extract_item
@@ -483,7 +483,7 @@ def process(item: dict) -> None:
             category = None
 
     fields = {
-        "kind": ex.kind,
+        "kind": metadata.get("manual_kind") or ex.kind,
         "title": (title or "")[:300] or None,
         "source_url": ex.source_url or item.get("source_url"),
         "author": ex.author,
@@ -542,6 +542,7 @@ def process(item: dict) -> None:
             fields["folder_id"] = current["folder_id"]
         fields["metadata"] = {**fields["metadata"],
                               **{k: meta_now[k] for k in MANUAL_KEYS if k in meta_now}}
+        fields["kind"] = fields["metadata"].get("manual_kind") or ex.kind
         fields["translations"] = _translations(enr, fields["title"], _manual(meta_now, current, fields["title"]))
         stale = card_built_with != [fields.get(k) for k in keys]
         c.execute(
@@ -586,6 +587,8 @@ def process(item: dict) -> None:
         link_item(item_id, fields)
     except Exception:
         log.warning("Calcul des liens impossible pour %s", item_id, exc_info=True)
+    if fields["kind"] == "paper":
+        papers.enqueue(item_id)         # its reading card and its crossings, in their own queue
     notion.wake()
     try:
         wiki.enqueue_item(item_id)      # the wiki integrates it into its pages, in its own queue
@@ -647,7 +650,8 @@ def startup_titles() -> None:
 
 
 # what the user set by hand on a card, kept through reprocessing
-MANUAL_KEYS = ("manual_title", "user_tags", "manual_folder", "manual_summary", "manual_key_points", "manual_use_cases")
+MANUAL_KEYS = ("manual_title", "user_tags", "manual_folder", "manual_summary", "manual_key_points", "manual_use_cases",
+               "manual_kind")      # a PDF the user says is a paper (or is not one after all)
 CARD_TEXT = ("summary", "key_points", "use_cases")      # the card's text Claude writes, which the user can rewrite
 
 
@@ -714,7 +718,29 @@ def promote(item_id: str) -> None:
         link_item(item_id, item)
     except Exception:
         log.warning("Calcul des liens impossible pour %s", item_id, exc_info=True)
+    if item["kind"] == "paper":
+        papers.enqueue(item_id)
     wiki.enqueue_item(item_id)
+
+
+def set_paper(item_id: str, is_paper: bool) -> None:
+    """« C'est un papier » on a PDF, and back. On a paper already: its card is read again."""
+    item = db.fetchone("select kind, space, status, metadata from items where id = %s", (item_id,))
+    if not item:
+        raise LookupError(item_id)
+    by_hand = (db.loads(item["metadata"]) or {}).get("manual_kind") == "paper"
+    if item["space"] == "hn" or item["kind"] not in ("pdf", "paper") or (item["kind"] == "paper" and not is_paper and not by_hand):
+        raise ValueError("Seul un PDF peut devenir un papier, ou cesser de l'être")
+    kind = "paper" if is_paper else "pdf"
+    if item["kind"] != kind:
+        db.execute("update items set kind = %s, metadata = metadata || %s where id = %s",
+                   (kind, db.jsonb({"manual_kind": kind}), item_id))
+        _background(reembed_card, item_id)
+    if not is_paper:
+        db.execute("delete from papers where item_id = %s", (item_id,))
+    elif item["status"] == "ready":
+        papers.enqueue(item_id)
+    notion.wake()
 
 
 def link_item(item_id: str, fields: dict) -> None:

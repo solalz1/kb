@@ -11,7 +11,7 @@ update both.
 
 ## Architecture
 
-- `supabase/migrations/`: Postgres schema, one file per feature (`init`, `wiki`), applied in name order. **Idempotent**,
+- `supabase/migrations/`: Postgres schema, one file per feature (`init`, `wiki`, `hn`, `papers`), applied in name order. **Idempotent**,
   safe to re-run: `app/migrate.py` applies it at every start
   (advisory lock, `AUTO_MIGRATE`, status in `/api/health`), so a migration must never destroy data. `vector(1024)` is
   fixed (= `EMBED_DIM`).
@@ -88,6 +88,18 @@ update both.
     days whose fingerprint changed, trashing the days left empty (`kb_settings.notion_journal` keeps each day's page
     and fingerprint), so no code path has to tell it what changed. Journal notes never get a card in the Knowledge
     base database (`_in_journal`).
+  - `papers.py`: research papers (items of kind `paper`: arXiv links, and the PDFs the user marks « C'est un papier »,
+    `metadata.manual_kind`). A `papers` row per saved paper is its place in the queue, then its card. `PapersWorker`
+    (one thread, a lease in `kb_settings` like the wiki's) reads (`prepare`: whole pages in order up to
+    `PAPER_MAX_CHARS`, the pages left out are listed; `llm.read_paper`), looks for each figure of the results on the
+    page the card gives (`to_check`, French and English ways of writing a number), translates the card, then compares it
+    with the `contexts` (`cross_paper`; `cross_context` for a project or an idea that changed, `_next_comparison` takes
+    the side with fewer calls). `crossings.verdict` is final: a useless link never comes back, a useful one is never
+    rewritten. `requested_at` drops a reading overtaken by a newer request.
+  - `contexts.py`: reads the user's Notion databases of projects and ideas (`NOTION_PROJECTS_DB`, `NOTION_IDEAS_DB`)
+    every night after `PAPERS_HOUR`, at once when they are set, hourly while one is refused. Read only. Links are left
+    out of a page's text (a file's is signed anew each time, which would look like a change and cost a comparison);
+    selects and statuses are told to Claude but aren't a change. A page gone from its database is hidden, not deleted.
   - `costs.py`: Settings → Costs. Every paid call is recorded in `usage_log` (`costs.record*`, priced from the public
     price lists). The Claude Console Cost API (`ANTHROPIC_ADMIN_KEY`, cents per UTC day) and the X credit balance are
     synced and cached 10 min; tests never reach them (the autouse `billing_apis` fixture fakes `_http_get`).
@@ -110,9 +122,9 @@ update both.
   items and stat tiles, sand (`--sand`) for segmented controls. The content type is a small colored `.dot`
   (`--dot-*`). Newsreader (serif) for titles, quotes and the user's notes, Instrument Sans for the interface, Geist
   Mono for code only (self-hosted with `@fontsource-variable`). Icons are drawn in `src/icons.tsx` (no icon
-  library). Desktop: sidebar (Ajouter, Veille, Perso, Wiki, Dossiers, Journal, Digest, Demander, À faire, Réglages at the
+  library). Desktop: sidebar (Ajouter, Veille, Perso, Wiki, Papiers, Dossiers, Journal, Digest, Demander, À faire, Réglages at the
   bottom); the item page is two columns. Phone: no top bar, a five-slot tab bar with the + in the middle (the tab of
-  the section a page belongs to is lit), Veille's head carries the wiki, folders, À faire and settings icons, Perso's the
+  the section a page belongs to is lit), Veille's head carries HN, the wiki, papers, folders, À faire and settings icons, Perso's the
   journal; Réglages is grouped rows that open `/settings/<section>`. `useDesktop()` (`layout.ts`) when a page differs
   by more than CSS.
   The wiki: `/wiki` (pages by section, the log, the review's ideas) and `/wiki/:slug` (a page laid out like an item
@@ -179,7 +191,7 @@ Before opening a PR: backend tests, `npm run build` and the browser tests must a
 `backend`, `web`, `site`). Add a browser test in `tests/test_site.py` for every new page or flow.
 
 Tests never call external services: Claude is faked by the `fake_llm` fixture (the wiki's calls too: `_fake_wiki`
-files a source into topic pages by its words), GitHub by `FakeGitHub` in `tests/test_wiki.py`; the wiki's queue is
+files a source into topic pages by its words, and the papers': `_fake_papers`, worked with `papers.drain()`), GitHub by `FakeGitHub` in `tests/test_wiki.py`; the wiki's queue is
 worked with `wiki.drain()` (no worker runs in tests), embeddings by
 `EMBEDDINGS_PROVIDER=fake`, storage by the local disk, Notion by an `httpx.MockTransport` (`tests/test_notion.py`),
 digest sources and Claude by fakes in `tests/test_digest.py`. Every backend change comes with a test in `tests/`; run

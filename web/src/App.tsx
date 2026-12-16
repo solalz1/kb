@@ -7,18 +7,19 @@ import { EdgeSwipeBack, PullToRefresh, settleSwipe } from "./components/Gestures
 import { LangSwitch } from "./components/LangSwitch";
 import { TitleBar } from "./components/TitleBar";
 import { t } from "./i18n";
-import { IconCalendar, IconChat, IconDigest, IconFeed, IconFolder, IconLeaf, IconNews, IconPlus, IconSettings, IconTodo, IconWiki } from "./icons";
+import { IconCalendar, IconChat, IconDigest, IconFeed, IconFolder, IconLeaf, IconNews, IconPaper, IconPlus, IconSettings, IconTodo, IconWiki } from "./icons";
 import { devCopy, pressFeedback, realKb, scrollKey, stepsToRoot, tabOf } from "./motion";
 import { Link, NavLink, useNavigate } from "./nav";
 import { keys, prefetchTabs } from "./queries";
 
 // The sidebar (desktop). "Ajouter" is the primary button above it; on phones it is the + in the middle of the tab bar,
-// HN, the wiki, the folders and À faire are icons at the top of Veille, and the journal an icon at the top of Perso.
+// HN, the wiki, the papers, the folders and À faire are icons at the top of Veille, and the journal an icon at the top of Perso.
 const NAV = [
   { to: "/", label: t("Veille"), Icon: IconFeed, end: true },
   { to: "/perso", label: t("Perso"), Icon: IconLeaf },
   { to: "/hn", label: "HN", Icon: IconNews },
   { to: "/wiki", label: t("Wiki"), Icon: IconWiki },
+  { to: "/papers", label: t("Papiers"), Icon: IconPaper },
   { to: "/folders", label: t("Dossiers"), Icon: IconFolder },
   { to: "/journal", label: t("Journal"), Icon: IconCalendar },
   { to: "/digest", label: "Digest", Icon: IconDigest },

@@ -96,6 +96,66 @@ export interface ItemDetail extends ItemSummary {
   links: Link[];
   actions: Action[];
   language: string | null;
+  paper?: PaperDetail | null;   // a research paper's reading card and crossings
+}
+
+/** A paper's reading card, written by Claude from its whole text (backend/app/papers.py). */
+export interface PaperCard {
+  idea: string;
+  problem: string;
+  method: string[];
+  results: { text: string; page: number | null; to_check: boolean }[];   // to_check: a number not found on its page
+  limits: string[];
+  concepts: { name: string; explanation: string }[];
+  sections: { title: string; page: number | null; why: string }[];
+  unread: number[];             // the paper's pages Claude didn't read
+  abstract_only: boolean;
+  cut: boolean;
+}
+
+/** What a paper changes for one of the user's projects or ideas, which live in Notion. */
+export interface Crossing {
+  id: number;
+  title: string;
+  url: string | null;
+  kind: "project" | "idea";
+  result: string;
+  change: string;
+  verdict: "useful" | null;     // a useless one is never sent back
+}
+
+export interface PaperDetail {
+  status: "pending" | "ready" | "error";
+  error: string | null;
+  card: PaperCard | null;
+  translations: Record<string, PaperCard>;
+  crossings: Crossing[];
+  crossing_state: "off" | "waiting" | "done";
+}
+
+export interface PaperSummary {
+  id: string;
+  title: string | null;
+  author: string | null;
+  published_at: string | null;
+  created_at: string;
+  item_status: ItemSummary["status"];
+  status: PaperDetail["status"] | null;
+  idea: string | null;
+  ideas: Record<string, string> | null;      // the idea in the other language
+  crossings: number;
+}
+
+interface NotionBase { configured: boolean; ok?: boolean; count?: number; error?: "access" | "token" | "other"; detail?: string }
+
+export interface PapersOverview {
+  items: PaperSummary[];
+  judged: number;
+  useful: number;
+  cost_per_paper: number | null;             // US dollars
+  contexts: { project: NotionBase; idea: NotionBase; at: string | null;
+              thin: { title: string; url: string | null; kind: "project" | "idea" }[] };
+  cross_error: string | null;
 }
 
 export interface SourceCard {
@@ -536,6 +596,12 @@ export const api = {
   journalMonth: (month: string) =>
     request<{ month: string; today: string; days: Record<string, number> }>(`/api/journal${qs({ month })}`),
   journalDay: (day: string) => request<{ date: string; entries: JournalEntry[]; echoes?: JournalEcho[] }>(`/api/journal/${day}`),
+  papers: () => request<PapersOverview>("/api/papers"),
+  /** « C'est un papier » on a PDF, or not one after all; on a paper, reads its card again. */
+  setPaper: (id: string, isPaper = true) =>
+    request<{ ok: boolean }>(`/api/items/${id}/paper`, { method: "POST", body: JSON.stringify({ is_paper: isPaper }) }),
+  judgeCrossing: (id: number, verdict: "useful" | "useless" | null) =>
+    request<{ ok: boolean }>(`/api/crossings/${id}`, { method: "PUT", body: JSON.stringify({ verdict }) }),
   reprocess: (id: string) => request<{ ok: boolean }>(`/api/items/${id}/reprocess`, { method: "POST" }),
   ingest: (body: { url?: string; text?: string; note?: string; space?: Space; category?: string; folder?: string;
                    entry_date?: string; title?: string }) =>

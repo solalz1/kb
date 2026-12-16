@@ -51,7 +51,7 @@ def clean_db(database):
     from app import db
 
     db.execute("truncate items, chunks, item_links, actions, kb_settings, notion_trash, watch, digests, digest_feedback, usage_log, "
-               "folders, wiki_pages, wiki_page_sources, wiki_revisions, wiki_log, wiki_jobs restart identity cascade")
+               "folders, wiki_pages, wiki_page_sources, wiki_revisions, wiki_log, wiki_jobs, papers, contexts, crossings restart identity cascade")
     yield
 
 
@@ -148,7 +148,48 @@ def fake_llm(monkeypatch):
     monkeypatch.setattr(llm, "stream_text", stream_text)
     monkeypatch.setattr(llm, "transcribe_pdf", lambda data, first_page=1: f"[p. {first_page}]\nTexte OCR du scan")
     _fake_wiki(monkeypatch, calls)
+    _fake_papers(monkeypatch, calls)
     return calls
+
+
+def _fake_papers(monkeypatch, calls):
+    """A paper's card made of its own text (the results are its sentences with a number, with their page), and links
+    with every candidate when both sides speak of a benchmark."""
+    import re
+
+    from app import llm, papers
+
+    calls.update(read_paper=[], translate_paper=[], cross_paper=[])
+    monkeypatch.setattr(papers, "_cross_paused_until", 0.0)
+    monkeypatch.setattr(papers, "cross_error", None)
+
+    def read_paper(*, title, author, user_note, text):
+        calls["read_paper"].append({"title": title, "user_note": user_note, "text": text})
+        results = [{"text": line, "page": int(n)} for n, body in re.findall(r"\[p\. (\d+)\]\n(.*?)(?=\n\n\[p\.|$)", text, re.S)
+                   for line in body.splitlines() if re.search(r"\d", line)]
+        return {"idea": f"Idée de {title}. Elle est simple. Elle marche.", "problem": "Avant, on devinait.",
+                "method": ["On mesure.", "On compare."], "results": results[:6],
+                "limits": ["Un seul jeu de données."],
+                "concepts": [{"name": "Abstention", "explanation": "Répondre « je ne sais pas »."}],
+                "sections": [{"title": "Section 3", "page": 1, "why": "Le protocole y est complet."}]}
+
+    def translate_paper(card, lang):
+        calls["translate_paper"].append(lang)
+        return {"idea": "The idea, in English.", "problem": "Before, one guessed.",
+                "method": [f"Step {i + 1}." for i in range(len(card["method"]))],
+                "results": [f"Result {i + 1}" for i in range(len(card["results"]))],
+                "limits": ["A single dataset."], "concepts": [{"name": "Abstention", "explanation": "Saying \"I don't know\"."}],
+                "sections": [{"title": s["title"], "why": "The whole protocol is there."} for s in card["sections"]]}
+
+    def cross_paper(*, papers, contexts, pick):
+        calls["cross_paper"].append({"papers": [p["id"] for p in papers], "contexts": [c["text"] for c in contexts]})
+        many, (one,) = (contexts, papers) if pick == "contexts" else (papers, contexts)
+        return [{"id": e["id"], "result": "S'abstenir est noté.", "change": "Ajouter une réponse « je ne sais pas »."}
+                for e in many if "benchmark" in e["text"].lower() and "benchmark" in one["text"].lower()]
+
+    monkeypatch.setattr(llm, "read_paper", read_paper)
+    monkeypatch.setattr(llm, "translate_paper", translate_paper)
+    monkeypatch.setattr(llm, "cross_paper", cross_paper)
 
 
 # Pages the fake wiki files a source into, by a word of the source: themes shared by many items, never one per item

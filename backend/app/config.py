@@ -92,6 +92,13 @@ class Settings(BaseSettings):
     notion_parent_page_id: str = "" # page (or its URL) the connection can access; the database is created there
     notion_spaces: str = "main,perso"  # espaces copiés : "perso" pour ne copier que l'espace Perso
 
+    # --- Papers (app/papers.py): a reading card per paper, compared with the user's projects and ideas in Notion ---
+    paper_model: str = "claude-sonnet-5-5"        # reads the papers and compares them
+    paper_max_chars: int = 400_000                # text read per paper; the pages left out are listed on its card
+    notion_projects_db: str = ""                  # link of the Notion database of projects (read only)
+    notion_ideas_db: str = ""                     # link of the Notion database of business ideas (read only)
+    papers_hour: int = 4                          # local hour (DIGEST_TIMEZONE) when these databases are read again
+
     # --- Daily / weekly tech digest agent (optional) ---
     digest_enabled: bool = False
     digest_hour: int = 7                          # local hour when the daily digest is written

@@ -35,6 +35,10 @@ export const IconWiki = icon(<>
   <path d="M8.3 7.1l7.4.6M7 8.4l1.4 7.2M10.9 16.4l5.5-6.4" />
 </>);
 // Obsidian: a faceted gem, drawn in the app's own stroke
+export const IconPaper = icon(<>
+  <path d="M6 3h8l4 4v14H6z" />
+  <path d="M14 3v4h4M9 12h6M9 16h6" />
+</>);
 export const IconGem = icon(<path d="M12 2.8 18.6 8l-1.9 9.6L12 21.2l-4.7-3.6L5.4 8zM12 2.8 9.4 12l2.6 9.2M12 2.8l2.6 9.2-2.6 9.2M5.4 8l4 4h5.2l4-4" />);
 export const IconTodo = icon(<path d="M4 7l2 2 4-4M4 15l2 2 4-4M13 7h7M13 15h7" />);
 export const IconSettings = icon(<>

@@ -12,6 +12,7 @@ import Interests from "./pages/Interests";
 import ItemPage from "./pages/ItemPage";
 import Journal from "./pages/Journal";
 import NoteEditor from "./pages/NoteEditor";
+import Papers from "./pages/Papers";
 import Settings from "./pages/Settings";
 import Todo from "./pages/Todo";
 import Wiki from "./pages/Wiki";
@@ -89,6 +90,7 @@ const router = createBrowserRouter([{
     { path: "/item/:id/edit", element: <NoteEditor key="edit" /> },
     { path: "/wiki", element: <Wiki /> },
     { path: "/wiki/:slug", element: <WikiPage /> },
+    { path: "/papers", element: <Papers /> },
     { path: "/ask", element: <Ask /> },
     { path: "/digest", element: <Digest /> },
     { path: "/digest/interets", element: <Interests /> },

@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from . import db, journal, locales
+from . import db, journal, locales, papers
 from .config import get_settings
 
 log = logging.getLogger(__name__)
@@ -56,8 +56,12 @@ _PAGE_ID = re.compile(r"(?<![0-9a-f])([0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a
 
 
 def parent_page_id() -> str | None:
-    """Accepte l'ID de la page ou son URL (https://www.notion.so/Ma-page-1a2b…?pvs=4)."""
-    raw = (get_settings().notion_parent_page_id or "").strip().split("?")[0].split("#")[0]
+    return page_id_of(get_settings().notion_parent_page_id)
+
+
+def page_id_of(link: str | None) -> str | None:
+    """Accepte l'ID de la page (ou de la base) ou son URL (https://www.notion.so/Ma-page-1a2b…?pvs=4)."""
+    raw = (link or "").strip().split("?")[0].split("#")[0]
     found = _PAGE_ID.findall(raw)
     if not found:
         return None
@@ -286,6 +290,11 @@ def page_markdown(it: dict, max_body: int = MAX_BODY, lang: str = "fr") -> str:
     fiche: list[str] = []
     if it.get("user_note"):
         fiche.append(f"> **{tx['why']}{colon}** " + _md(it["user_note"]).replace("\n", "\n> "))
+    paper = papers.markdown(it, lang) if it.get("kind") == "paper" else ""
+    if paper:       # a paper's reading card says more than its summary and key points: it takes their place
+        fiche.append(_md(paper))
+        by_hand = db.loads(it.get("metadata")) or {}
+        it = {**it, **{k: None for k in ("summary", "key_points") if not by_hand.get(f"manual_{k}")}}
     if it.get("summary"):
         fiche += [f"## {tx['summary']}", _md(it["summary"])]
     if it.get("key_points"):
