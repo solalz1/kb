@@ -6,7 +6,7 @@ import logging
 import threading
 import time
 
-from . import db, folders, hn, notion, pipeline, wiki
+from . import db, folders, hn, notion, papers, pipeline, wiki
 from .config import get_settings
 
 log = logging.getLogger(__name__)
@@ -23,6 +23,7 @@ class Worker:
         self._digest = None
         self._hn: hn.Scheduler | None = None
         self._wiki: wiki.WikiWorker | None = None
+        self._papers: papers.PapersWorker | None = None
 
     def start(self) -> None:
         for i in range(self.concurrency):
@@ -48,6 +49,8 @@ class Worker:
         if wiki.enabled():
             self._wiki = wiki.WikiWorker()
             self._wiki.start()
+        self._papers = papers.PapersWorker()
+        self._papers.start()
 
     def stop(self) -> None:
         self._stop.set()
@@ -60,6 +63,8 @@ class Worker:
             self._hn.stop()
         if self._wiki:
             self._wiki.stop()
+        if self._papers:
+            self._papers.stop()
 
     def _loop(self) -> None:
         while not self._stop.is_set():

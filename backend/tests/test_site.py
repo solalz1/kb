@@ -804,7 +804,7 @@ def test_no_page_slides_sideways_on_a_phone(site):
                   values ('daily', current_date, current_date, 'ready', 'Une journée.', %s)""",
                (db.jsonb({"entries": [entry]}),))
     for path in ["/", "/perso", "/folders", "/journal", "/digest", "/digest/interets", "/ask", "/add", "/todo", "/settings",
-                 "/settings/couts", "/settings/connecteur"]:
+                 "/settings/couts", "/settings/connecteur", "/papers"]:
         page.goto(path)
         page.wait_for_load_state("networkidle")
         assert page.evaluate(_OVERFLOW) == [], path
@@ -1833,3 +1833,122 @@ def test_a_settings_link_keeps_its_section_while_the_page_fills_in(site, billing
     desk.wait_for_timeout(700)
     top = desk.locator("h2", has_text="Connecteur Claude").first.evaluate("h => h.getBoundingClientRect().top")
     assert 0 <= top < 260, top
+
+
+# ---------------------------------------------------------------------------
+# Research papers
+# ---------------------------------------------------------------------------
+
+def _papers(page, monkeypatch, kind="paper", compared=True) -> str:
+    """A paper read and compared with two projects of Notion. Returns its id."""
+    from app import contexts, db, papers
+
+    monkeypatch.setattr(contexts, "due", lambda now=None: False)
+    for i, (what, title, text) in enumerate([
+            ("project", "Quiz botanique", "Un benchmark qui demande à des modèles le nom d'une plante à partir de sa description."),
+            ("idea", "Baromètre des cafés", "Un benchmark des prix vendu chaque mois aux cafés.")] if compared else []):
+        contexts._save({"page_id": f"p{i}", "kind": what, "title": title, "url": f"https://www.notion.so/p{i}", "label": None,
+                        "content": text, "thin": False, "fingerprint": str(i)})
+    monkeypatch.setattr(extractors, "extract_url", lambda url: Extracted(
+        kind=kind, title="Pourquoi les modèles inventent", source_url=url, author="Jane Doe",
+        published_at=datetime(2025, 9, 4, tzinfo=timezone.utc),
+        content="[p. 1]\nUn benchmark note 12 modèles.\n\n[p. 3]\nLa précision passe de 61.4 % à 87.9 %.",
+        metadata={"pages": 4}))
+    item_id = _api(page, "POST", "/api/ingest", url="https://arxiv.org/abs/2509.04664")["body"]["id"]
+    drain()
+    papers.drain()
+    db.execute("update papers set card = jsonb_set(card, '{results,1,to_check}', 'true')")
+    return item_id
+
+
+def test_papers_tab_and_reading_card(site, monkeypatch):
+    page = site("/")
+    _papers(page, monkeypatch)
+    page.reload()
+    page.get_by_role("link", name="Papiers", exact=True).filter(visible=True).click()
+    expect(page.get_by_role("heading", name="Papiers", exact=True)).to_be_visible()
+    row = page.locator(".paper-row")
+    expect(row).to_contain_text("Idée de Pourquoi les modèles inventent")
+    expect(row).to_contain_text("2 croisements")
+    row.click()
+    expect(page.locator(".item-title")).to_have_text("Pourquoi les modèles inventent")
+    expect(page.locator(".item-summary")).to_contain_text("Elle est simple.")
+    heads = page.locator(".paper-card h2")
+    expect(heads).to_have_text(["Le problème", "La méthode", "Les résultats", "Les limites", "À connaître", "À lire toi-même"])
+    expect(page.get_by_text("Pages non lues : 2, 4.")).to_be_visible()
+    results = page.locator(".paper-card .sec", has=page.get_by_role("heading", name="Les résultats")).locator("li")
+    expect(results.nth(0)).to_contain_text("p. 1")
+    expect(results.nth(0)).not_to_contain_text("à vérifier")
+    expect(results.nth(1)).to_contain_text("à vérifier dans le PDF")
+    expect(page.get_by_role("heading", name="Points clés")).to_have_count(0)       # the card takes their place
+
+
+def test_papers_in_english(site, monkeypatch):
+    page = site("/", viewport=DESKTOP, lang="en")
+    item_id = _papers(page, monkeypatch)
+    page.goto(f"/item/{item_id}")
+    expect(page.locator(".item-summary")).to_have_text("The idea, in English.")
+    expect(page.locator(".paper-card")).to_contain_text("Step 1.")
+    page.locator(".rail").get_by_role("link", name="Papers").click()
+    expect(page.locator(".paper-row")).to_contain_text("The idea, in English.")
+
+
+def test_judge_the_crossings(site, monkeypatch):
+    from app import db
+
+    page = site("/")
+    item_id = _papers(page, monkeypatch)
+    page.goto(f"/item/{item_id}")
+    links = page.locator(".crossing")
+    expect(links).to_have_count(2)
+    geo = links.filter(has_text="Quiz botanique")
+    expect(geo.get_by_role("link", name="Quiz botanique")).to_have_attribute("href", "https://www.notion.so/p0")
+    geo.get_by_role("button", name="Utile", exact=True).click()
+    expect(geo.get_by_role("button", name="Utile", exact=True)).to_have_attribute("aria-pressed", "true")
+    links.filter(has_text="Baromètre des cafés").get_by_role("button", name="Pas utile").click()
+    expect(links).to_have_count(1)
+    page.get_by_role("button", name="Annuler").click()                    # a slip of the finger
+    expect(links).to_have_count(2)
+    links.filter(has_text="Baromètre des cafés").get_by_role("button", name="Pas utile").click()
+    expect(page.get_by_text("« Baromètre des cafés » écarté.")).to_be_visible()
+    page.wait_for_load_state("networkidle")
+    assert {r["verdict"] for r in db.fetchall("select verdict from crossings")} == {"useful", "useless"}
+    page.reload()
+    expect(links).to_have_count(1)
+    page.goto("/papers")
+    expect(page.locator(".stat-tiles")).to_contain_text("1 sur 2")
+
+
+def test_a_pdf_is_a_paper(site, monkeypatch):
+    from app import papers
+
+    page = site("/")
+    item_id = _papers(page, monkeypatch, kind="pdf", compared=False)
+    page.goto(f"/item/{item_id}")
+    expect(page.locator(".paper-card")).to_have_count(0)
+    page.get_by_role("button", name="C'est un papier").click()
+    expect(page.get_by_text("Lecture du papier en cours…")).to_be_visible()
+    page.wait_for_load_state("networkidle")
+    papers.drain()
+    expect(page.locator(".paper-card h2").first).to_have_text("Le problème", timeout=15_000)     # the page keeps itself up to date
+    expect(page.get_by_text("Tes projets et tes idées ne sont pas encore lus")).to_be_visible()
+    page.get_by_role("button", name="Plus d'actions").click()
+    page.get_by_role("menuitem", name="Ce n'est pas un papier").click()
+    expect(page.locator(".paper-card")).to_have_count(0)
+    expect(page.get_by_role("button", name="C'est un papier")).to_be_visible()
+
+
+def test_papers_says_what_notion_refuses(site, monkeypatch):
+    from app import contexts, db
+    from app.config import get_settings
+
+    s = get_settings()
+    monkeypatch.setattr(s, "notion_token", "ntn_test")
+    monkeypatch.setattr(s, "notion_projects_db", "https://www.notion.so/11111111111111111111111111111111")
+    db.execute("insert into kb_settings (key, value) values ('contexts', %s)", (db.jsonb({
+        "project": {"ok": False, "error": "access", "detail": "404"}, "at": "2026-12-17T04:00:00+01:00", "day": "2026-12-17",
+        "config": contexts._config()}),))
+    page = site("/papers")
+    expect(page.get_by_text("Notion refuse l'accès à ta base Projets.")).to_be_visible()
+    expect(page.get_by_text("NOTION_IDEAS_DB (Idées)")).to_be_visible()
+    expect(page.get_by_text("Partage un lien arXiv")).to_be_visible()

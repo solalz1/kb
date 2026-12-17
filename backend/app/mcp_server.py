@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 import anyio
 from mcp.server.mcpserver import MCPServer
 
-from . import chat, db, folders, journal, pipeline, search
+from . import chat, db, folders, journal, papers, pipeline, search
 from .config import get_settings
 from .formatting import item_markdown
 from .search import ITEM_FIELDS
@@ -29,7 +29,10 @@ Outils :
   couvre les trois (HN au plus la moitié des résultats). find_for_project quand l'utilisateur démarre un projet ou
   demande « qu'est-ce qui peut me servir pour… » : ses enregistrements et ce que HN en dit.
 - browse_kb : parcours exhaustif par espace, catégorie, type, tag, entité ou période.
-- get_item pour lire un élément en entier avant d'en tirer une conclusion précise.
+- get_item pour lire un élément en entier avant d'en tirer une conclusion précise. Pour un papier de recherche, il
+  donne sa fiche de lecture (idée, méthode, résultats avec leurs pages, limites) et ce qu'il change pour ses projets.
+- papers_for : les papiers utiles à un de ses projets ou à une de ses idées de business (« quels papiers servent à… »).
+  browse_kb(kind="paper") les liste tous.
 - get_principles quand il demande un conseil sur sa vie, une décision personnelle ou une situation difficile : fonde
   ton conseil sur SES principes et SES valeurs (cite-les), signale quand deux principes se contredisent, ne fais pas
   de morale, et propose de parler à un professionnel si la situation touche à sa santé ou à une crise. get_principles
@@ -219,16 +222,17 @@ async def get_item(item_id: str, include_full_content: bool = False) -> str:
     def load():
         it = db.fetchone(f"select {ITEM_FIELDS}, content, status, error from items where id = %s", (item_id,))
         if not it:
-            return None, []
-        links = _links(item_id)
-        return it, links
+            return None, [], ""
+        return it, _links(item_id), papers.markdown(it, get_settings().kb_language)
 
-    it, links = await _run(load)
+    it, links, paper = await _run(load)
     if not it:
         return "Élément introuvable."
     if it["status"] != "ready":
         return f"Élément en cours de traitement (statut : {it['status']}). {it.get('error') or ''}"
     text = item_markdown(it, full=True, with_content=include_full_content)
+    if paper:
+        text += "\n\nFiche de lecture du papier :\n\n" + paper
     if links:
         text += "\n\nÉléments liés :\n" + "\n".join(f"- {l['title']} (id : {l['id']}) — {l['reason']}" for l in links)
     return text
@@ -482,6 +486,25 @@ async def get_interests() -> str:
     if feeds:
         lines.append("Flux suivis : " + ", ".join(w["name"] for w in feeds))
     return "\n".join(lines)
+
+
+@mcp.tool()
+async def papers_for(project_or_idea: str, limit: int = 8) -> str:
+    """Papiers de recherche utiles à un de ses projets ou à une de ses idées de business (lus dans Notion), avec ce
+    que chacun change concrètement. Donne le nom du projet ou de l'idée, ou décris-le."""
+    n = max(1, min(limit, 20))
+    named, near = await _run(papers.papers_for, project_or_idea, n)
+    out = []
+    for ctx in named:
+        kind = "Projet" if ctx["kind"] == "project" else "Idée"
+        links = [f"- {p['title']} (id : {p['id']}){' · jugé utile' if p['verdict'] == 'useful' else ''}\n"
+                 f"  Résultat : {p['result']}\n  Ce que ça change : {p['change']}" for p in ctx["papers"]]
+        out.append(f"### {kind} : {ctx['title']}" + (f"\n{ctx['url']}" if ctx["url"] else "") + "\n"
+                   + ("\n".join(links) or "Aucun papier ne change quelque chose pour lui."))
+    if near:
+        out.append("### Papiers les plus proches par le sens (lien non vérifié)\n" + "\n".join(
+            f"- {p['title']} (id : {p['id']}) : {p['idea']}" for p in near))
+    return "\n\n".join(out) or "Aucun papier lu dans la KB."
 
 
 @mcp.tool()

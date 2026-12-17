@@ -11,7 +11,7 @@ import threading
 from contextlib import asynccontextmanager
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
@@ -26,7 +26,7 @@ from starlette.background import BackgroundTask
 from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import chat, costs, db, export, folders, hn, journal, llm, migrate, monitoring, notion, obsidian, pipeline, search, sso, storage, wiki
+from . import chat, costs, db, export, folders, hn, journal, llm, migrate, monitoring, notion, obsidian, papers, pipeline, search, sso, storage, wiki
 from .config import get_settings
 from .digest import agent as digest_agent
 from .digest import following as digest_following
@@ -554,6 +554,7 @@ def get_item(item_id: str, view: bool = True):
     it["links"] = _links(item_id)
     it["actions"] = db.fetchall("select id, text, kind, done from actions where item_id = %s order by id", (item_id,))
     it["folder_id"] = str(it["folder_id"]) if it.get("folder_id") else None
+    it["paper"] = papers.detail(it)
     it.pop("locked_at", None)
     return it
 
@@ -712,6 +713,43 @@ def reprocess(item_id: str):
     if not row:
         raise HTTPException(404, "Élément introuvable")
     wake.set()
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Research papers: reading cards and their crossings with the projects and ideas (app/papers.py)
+# ---------------------------------------------------------------------------
+
+@api.get("/api/papers", dependencies=auth)
+def papers_overview():
+    return papers.overview()
+
+
+class PaperIn(BaseModel):
+    is_paper: bool = True
+
+
+@api.post("/api/items/{item_id}/paper", dependencies=auth)
+def set_paper(item_id: str, body: PaperIn):
+    """« C'est un papier » on a PDF (or not one after all); on a paper, reads its card again."""
+    try:
+        pipeline.set_paper(item_id, body.is_paper)
+    except LookupError as exc:
+        raise HTTPException(404, "Élément introuvable") from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"ok": True}
+
+
+class VerdictIn(BaseModel):
+    verdict: Literal["useful", "useless"] | None = None
+
+
+@api.put("/api/crossings/{crossing_id}", dependencies=auth)
+def judge_crossing(crossing_id: int, body: VerdictIn):
+    """« Utile » or « Pas utile » (null: undone)."""
+    if not papers.judge(crossing_id, body.verdict):
+        raise HTTPException(404, "Croisement introuvable")
     return {"ok": True}
 
 

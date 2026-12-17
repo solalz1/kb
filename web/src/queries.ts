@@ -26,6 +26,7 @@ export const keys = {
   categories: "categories",
   folders: "folders",
   actions: (done: boolean) => `actions:${done}`,
+  papers: "papers",
   digests: "digests",
   digest: (id: number) => `digest:${id}`,
   latestDigest: (kind: string) => `digest-latest:${kind}`,

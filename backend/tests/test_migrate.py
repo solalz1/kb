@@ -42,7 +42,7 @@ def test_brings_an_old_database_up_to_date(old_database):
 
     assert {"translations", "entry_date"} - _columns(old_database) == {"translations", "entry_date"}
     assert migrate.run(old_database) == ["20261002000000_init.sql", "20261016000000_wiki.sql",
-                                         "20261111000000_hn.sql"]
+                                         "20261111000000_hn.sql", "20261217000000_papers.sql"]
     assert {"translations", "entry_date"} <= _columns(old_database)
     with psycopg.connect(old_database) as c:
         assert c.execute("select title, translations from items").fetchall() == [("Une note d'avant", {})]

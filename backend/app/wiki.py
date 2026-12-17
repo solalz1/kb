@@ -423,20 +423,11 @@ _HOLDER = str(uuid.uuid4())
 
 def acquire_lease(seconds: int = LEASE_SECONDS) -> bool:
     """One wiki worker at a time, even while two containers run side by side during a deploy."""
-    row = db.fetchone(
-        """insert into kb_settings (key, value) values (%(key)s, %(value)s)
-           on conflict (key) do update set value = excluded.value, updated_at = now()
-           where kb_settings.value->>'holder' = %(holder)s
-              or (kb_settings.value->>'until')::timestamptz < now()
-           returning key""",
-        {"key": LEASE_KEY, "holder": _HOLDER,
-         "value": db.jsonb({"holder": _HOLDER,
-                            "until": (datetime.now(timezone.utc) + timedelta(seconds=seconds)).isoformat()})})
-    return bool(row)
+    return db.acquire_lease(LEASE_KEY, _HOLDER, seconds)
 
 
 def release_lease() -> None:
-    db.execute("delete from kb_settings where key = %s and value->>'holder' = %s", (LEASE_KEY, _HOLDER))
+    db.release_lease(LEASE_KEY, _HOLDER)
 
 
 def run_once() -> bool:

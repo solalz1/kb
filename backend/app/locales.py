@@ -45,6 +45,26 @@ TEXT = {
     },
 }
 
+# A paper's reading card (app/papers.py)
+PAPER_TEXT = {
+    "fr": {
+        "idea": "L'idée", "problem": "Le problème", "method": "La méthode", "results": "Les résultats",
+        "limits": "Les limites", "concepts": "À connaître", "sections": "À lire toi-même", "crossings": "Croisements",
+        "page": "p.", "to_check": "à vérifier dans le PDF", "no_crossing": "Aucun croisement utile.",
+        "project": "projet", "idea_kind": "idée",
+        "unread": "Pages non lues : {pages}.", "cut": "La fin du texte n'a pas été lue : il est trop long.",
+        "abstract_only": "Seul le résumé des auteurs a été lu : le PDF n'était pas accessible.",
+    },
+    "en": {
+        "idea": "The idea", "problem": "The problem", "method": "The method", "results": "The results",
+        "limits": "The limits", "concepts": "Worth knowing", "sections": "Read it yourself", "crossings": "Crossings",
+        "page": "p.", "to_check": "check it in the PDF", "no_crossing": "No useful crossing.",
+        "project": "project", "idea_kind": "idea",
+        "unread": "Pages not read: {pages}.", "cut": "The end of the text wasn't read: it is too long.",
+        "abstract_only": "Only the authors' abstract was read: the PDF couldn't be reached.",
+    },
+}
+
 # The Notion « Journal » database: one page per day
 JOURNAL_PROPS = {
     "fr": {"title": "Journal", "name": "Jour", "day": "Date", "notes": "Notes", "kb_url": "Dans la KB"},
@@ -93,6 +113,10 @@ def normalize(lang: str | None) -> str:
 
 def text(lang: str) -> dict[str, str]:
     return TEXT.get(lang) or TEXT["en"]
+
+
+def paper_text(lang: str) -> dict[str, str]:
+    return PAPER_TEXT.get(lang) or PAPER_TEXT["en"]
 
 
 def _labels(lang: str) -> tuple[dict, dict, dict]:

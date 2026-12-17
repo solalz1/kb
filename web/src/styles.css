@@ -305,6 +305,9 @@ img { max-width: 100%; display: block; }
   display: inline-flex; align-items: center; justify-content: center; color: var(--ink-2);
 }
 @media (hover: hover) { .icon-link:hover { color: var(--ink); } }
+/* Veille has six of them: side by side, each as wide as the phone allows (44 px, 36 at the least) */
+.page-head .icon-link { flex: 0 1 44px; min-width: 36px; }
+.page-head .icon-link + .icon-link { margin-left: -8px; }
 .icon-link .badge {
   position: absolute; top: 4px; right: 4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
   background: var(--accent); color: var(--on-accent); font-size: 11px;
@@ -693,6 +696,34 @@ code { font-family: var(--mono); font-size: 0.9em; }
 .content-md pre { white-space: pre-wrap; font-family: var(--mono); font-size: 13px; }
 .content-box .more-content { align-self: flex-start; font-size: 14px; color: var(--ink-3); border: 0; background: none; padding: 0; }
 @media (hover: hover) { .content-box .more-content:hover { color: var(--ink); } }
+/* a research paper: its reading card, and what it changes for the projects and ideas (components/Paper.tsx) */
+.paper-card { display: flex; flex-direction: column; gap: 20px; margin-top: 6px; }
+.paper-card:empty { display: none; }
+.paper-card .sec p { margin: 0; color: var(--ink-2); }
+.page-ref { font-size: 13px; color: var(--ink-3); white-space: nowrap; }
+.to-check {
+  margin-left: 6px; padding: 2px 8px; border-radius: 8px; background: var(--tint); color: var(--accent-ink);
+  font-size: 12px; font-weight: 600; white-space: nowrap;
+}
+.concepts { margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.concepts dt { font-weight: 600; }
+.concepts dd { margin: 2px 0 0; color: var(--ink-2); }
+.crossing { display: flex; flex-direction: column; gap: 4px; padding: 13px 14px; border-radius: 12px; background: var(--tint); }
+.crossing .k { font-size: 12px; color: var(--ink-3); }
+.crossing .t { font-family: var(--serif); font-size: 17px; font-weight: 500; line-height: 1.3; color: var(--ink); }
+.crossing p { margin: 0; font-size: 14px; line-height: 1.45; }
+.crossing .r { color: var(--ink-3); }
+.crossing .c { color: var(--ink); }
+.verdict { display: flex; gap: 8px; margin-top: 8px; }
+.verdict .btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.thin-list { font-size: 14px; color: var(--ink-3); }
+.thin-list summary { cursor: pointer; }
+.thin-list .points { margin: 8px 0; }
+.papers-page .stat-tiles { max-width: 760px; }
+.papers-page .warn { max-width: 760px; }
+.wiki-card.paper-row::before { background: var(--dot-paper); }
+@media (min-width: 900px) { .paper-card { max-width: 640px; } }
+
 .item-tools { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 16px; border-top: 1px solid var(--line); }
 .item-tools button { height: 36px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--ink-3); font-size: 13px; font-weight: 500; }
 @media (hover: hover) { .item-tools button:hover { color: var(--ink); background: color-mix(in srgb, var(--sand) 50%, transparent); } }

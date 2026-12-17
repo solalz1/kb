@@ -4,10 +4,11 @@ import { api, type HnMeta, type ItemDetail, type Space } from "../api";
 import { cache, useQuery } from "../cache";
 import { openInClaude } from "../claude";
 import { Embed } from "../components/Embed";
+import { Crossings, PaperCardView } from "../components/Paper";
 import { Lines, PageSkeleton } from "../components/Skeleton";
 import { IconBack, IconDownload, IconEdit, IconExternal, IconMore, IconPin, IconSpinner } from "../icons";
 import { fullDate, genreLabel, hostOf, sourceLabel } from "../kinds";
-import { localized, locale, t, tServer } from "../i18n";
+import { lang, localized, locale, t, tServer } from "../i18n";
 import { useDesktop } from "../layout";
 import { renderMarkdown } from "../markdown";
 import { Link, useNavigate } from "../nav";
@@ -35,12 +36,15 @@ export default function ItemPage() {
   const viewed = useRef("");
   // while it is being deleted the page stops asking for it (it would get a 404) and keeps showing what it had
   const [removing, setRemoving] = useState<ItemDetail | null>(null);
-  const pendingNow = ["pending", "processing"].includes(cache.peek<ItemDetail>(keys.item(id))?.status ?? "");
+  const known = cache.peek<ItemDetail>(keys.item(id));
+  // while it is processed, then while its paper is read and compared
+  const poll = ["pending", "processing"].includes(known?.status ?? "") ? 3000
+    : known?.paper?.status === "pending" || known?.paper?.crossing_state === "waiting" ? 8000 : 0;
   const query = useQuery<ItemDetail>(removing ? null : keys.item(id), () => {
     const view = viewed.current !== id;
     viewed.current = id;
     return api.item(id, view);
-  }, { maxAge: 0, poll: pendingNow ? 3000 : 0 });
+  }, { maxAge: 0, poll });
   const partial = !query.data && !removing;
   const item = removing ?? query.data ?? fromSummary(id) ?? null;
   const error = query.error;
@@ -117,6 +121,11 @@ export default function ItemPage() {
     patchItem(item.id, { space, category: space === "main" ? null : item.category });   // Veille: no category
     try { await api.patch(item.id, { space }); } catch (e) { setFailed((e as Error).message); }
   };
+  const setPaper = async (isPaper: boolean) => {
+    setMenu(false);
+    patchItem(item.id, { kind: isPaper ? "paper" : "pdf" });
+    try { await api.setPaper(item.id, isPaper); } catch (e) { setFailed((e as Error).message); }
+  };
   const fileIn = (folderId: string) => update({ folder_id: folderId || null });
 
   const perso = item.space === "perso";
@@ -129,6 +138,11 @@ export default function ItemPage() {
   const thread: { id: string; url: string }[] = Array.isArray(m.thread) ? m.thread.filter((tw: unknown) => tw && typeof tw === "object") : [];
   const ready = item.status === "ready";
   const content = !writtenNote && item.content ? item.content : "";
+  const paper = item.paper ?? null;
+  const card = paper ? paper.translations[lang] ?? paper.card : null;
+  // the reading card says more than the summary and the key points: it takes their place, unless written by hand
+  const summary = card && !m.manual_summary ? card.idea : shown.summary;
+  const keyPoints = card && !m.manual_key_points ? [] : shown.key_points ?? [];
   const back = perso ? t("Perso") : item.space === "hn" ? "HN" : t("Veille");
   // its title and « Pourquoi » (and a written note's text); the HN space's stories stay as the morning brought them
   const edit = item.space === "hn" ? null : {
@@ -142,6 +156,7 @@ export default function ItemPage() {
     ...(item.space !== "hn" || item.archived
       ? [{ label: item.archived ? t("Désarchiver") : t("Archiver"), run: () => { setMenu(false); update({ archived: !item.archived }); } }]
       : []),
+    ...(m.manual_kind === "paper" ? [{ label: t("Ce n'est pas un papier"), run: () => setPaper(false) }] : []),
     { label: t("Retraiter"), run: reprocess },
     { label: t("Supprimer"), run: () => { setMenu(false); remove(); }, danger: true },
   ];
@@ -204,7 +219,7 @@ export default function ItemPage() {
         )}
 
         {writtenNote && noteText && <div className="note-text" dangerouslySetInnerHTML={{ __html: renderMarkdown(noteText) }} />}
-        {!writtenNote && shown.summary && <p className="item-summary">{shown.summary}</p>}
+        {!writtenNote && summary && <p className="item-summary">{summary}</p>}
 
         <div className="item-actions">
           {writtenNote && edit && <Link className="btn primary primary-action" to={edit.href}>{edit.label}</Link>}
@@ -218,6 +233,7 @@ export default function ItemPage() {
                 ? <Link className="btn" to="/ask?mode=advice">{t("Demander conseil")}</Link>
                 : <Link className="btn" to={`/ask?about=${item.id}`}>{t("Poser une question")}</Link>)}
               {ready && <button className="btn" onClick={dig}>{t("Creuser dans Claude")}</button>}
+              {ready && item.kind === "pdf" && !hn && <button className="btn" onClick={() => setPaper(true)}>{t("C'est un papier")}</button>}
               {ready && item.file_url && <a className="btn" href={item.file_url} target="_blank" rel="noreferrer"><IconDownload size={16} /> {item.file_name || t("Fichier original")}</a>}
               {/* a written note has its « Modifier la note » above; alone on its row when the others leave it one */}
               {edit && !writtenNote && (
@@ -236,6 +252,7 @@ export default function ItemPage() {
                       placeholder={desktop ? t("Une phrase suffit — elle aide à le retrouver plus tard.") : t("Une phrase suffit.")} />
           </label>
         )}
+        {paper && ready && <PaperCardView paper={paper} card={card} onRetry={() => setPaper(true)} />}
         {writtenNote && item.user_note && <p className="why-box hint">{item.user_note}</p>}
         {m.hint && <div className="warn">{tServer(m.hint)}</div>}
         {m.thread_maybe_incomplete && (
@@ -249,8 +266,8 @@ export default function ItemPage() {
         {writtenNote && shown.summary && (
           <section className="sec"><h2>{t("En bref")}</h2><p className="item-summary" style={{ margin: 0 }}>{shown.summary}</p></section>
         )}
-        {shown.key_points?.length > 0 && (
-          <section className="sec"><h2>{t("Points clés")}</h2><ul className="points">{shown.key_points.map((p, i) => <li key={i}>{p}</li>)}</ul></section>
+        {keyPoints.length > 0 && (
+          <section className="sec"><h2>{t("Points clés")}</h2><ul className="points">{keyPoints.map((p, i) => <li key={i}>{p}</li>)}</ul></section>
         )}
         {content && (
           <section className="sec">
@@ -273,6 +290,7 @@ export default function ItemPage() {
       </div>
 
       <aside className="item-aside">
+        {paper && card && <Crossings itemId={item.id} paper={paper} />}
         {shown.use_cases?.length > 0 && (
           <section className="aside-sec"><h2 className="mini-h">{t("Utile pour")}</h2>
             {shown.use_cases.map((u, i) => <p key={i} className="use-for">{u}</p>)}

@@ -15,7 +15,7 @@ import unicodedata
 import zipfile
 from pathlib import PurePosixPath
 
-from . import db, locales, storage
+from . import db, locales, papers, storage
 from .config import get_settings
 
 log = logging.getLogger(__name__)
@@ -77,6 +77,8 @@ def _markdown(it: dict, names: dict[str, str], related: list[tuple[str, str]], f
         lines += ["", f"{tx['original_file']}{colon} [{it.get('file_name') or tx['file']}]({file_ref})"]
     if it["summary"]:
         lines += ["", f"## {tx['summary']}", it["summary"]]
+    if it["kind"] == "paper" and (paper := papers.markdown(it, lang)):
+        lines += ["", paper]
     if it["key_points"]:
         lines += ["", f"## {tx['key_points']}"] + [f"- {p}" for p in it["key_points"]]
     if it["use_cases"]:
