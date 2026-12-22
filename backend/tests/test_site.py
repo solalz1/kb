@@ -250,6 +250,40 @@ def test_journal_write_edit_delete(site):
     expect(page.locator(".entry-text")).to_have_text("Le soir : appel avec ma sœur.")
 
 
+def test_a_title_for_a_journal_note(site):
+    """A journal note takes a title wherever it is written: the journal, the « + » and the box on top of Perso."""
+    page = site("/journal")
+    page.get_by_label("Titre de la note").fill("La rentrée")
+    page.get_by_label("Écrire pour ce jour").fill("Premier jour, un peu de trac.")
+    page.get_by_role("button", name="Ajouter au journal").click()
+    expect(page.locator(".entry-title")).to_have_text("La rentrée")
+    expect(page.locator(".entry-text")).to_have_text("Premier jour, un peu de trac.")
+    expect(page.locator("#journal-new-title")).to_have_value("")
+
+    # changed, then taken off
+    for title in ("Le grand jour", ""):
+        page.locator(".entry-open").click()
+        page.locator(".entry-edit").get_by_label("Titre de la note").fill(title)
+        page.get_by_role("button", name="Enregistrer").click()
+        expect(page.locator(".entry-open")).to_be_visible()
+        expect(page.locator(".entry-title")).to_have_text([title] if title else [])
+
+    page.goto("/add?space=journal")
+    page.get_by_placeholder("Un titre pour cette note").fill("Au calme")
+    page.get_by_label("Ta journée, tes pensées").fill("Une matinée de lecture.")
+    page.get_by_role("button", name="Ajouter", exact=True).click()
+    page.locator(".toast").get_by_role("link", name="Voir le jour").click()
+    expect(page.locator(".entry-title")).to_have_text("Au calme")
+
+    page.goto("/perso")
+    box = page.locator(".journal-today")
+    box.get_by_role("button", name="Écrire", exact=True).click()
+    box.get_by_label("Titre de la note").fill("En passant")
+    box.get_by_label("Écrire dans le journal d'aujourd'hui").fill("Une pensée du soir.")
+    box.get_by_role("button", name="Ajouter au journal").click()
+    expect(box.locator(".jt-last")).to_have_text("En passant")
+
+
 def test_move_a_journal_note_to_another_day(site):
     """A journal note goes to another day from the calendar (its day changes where its text does) or from « Modifier la
     note »: it joins that day's other notes, in the order they were written, and the page follows it there."""
@@ -477,7 +511,7 @@ def test_add_with_a_title(site, tmp_path):
     page.goto("/add")
     expect(page.get_by_label("Titre")).to_be_visible()
     page.get_by_role("group", name="Espace").get_by_role("button", name="Journal").click()
-    expect(page.get_by_label("Titre")).to_have_count(0)
+    expect(page.get_by_label("Titre")).to_be_visible()
     page.get_by_role("group", name="Espace").get_by_role("button", name="Veille").click()
     files = [tmp_path / "un.txt", tmp_path / "deux.txt"]
     for f in files:

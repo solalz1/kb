@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api } from "../api";
 import { useQuery } from "../cache";
-import { agoLabel, dayLabel, journalHref, keyOf } from "../days";
+import { agoLabel, dayLabel, entryLine, journalHref, keyOf } from "../days";
 import { t } from "../i18n";
 import { IconCalendar, IconSpinner } from "../icons";
 import { Link } from "../nav";
@@ -15,6 +15,7 @@ export function JournalToday() {
   const entries = day.data?.entries ?? null;
   const [writing, setWriting] = useState(false);
   const [draft, setDraft] = useState("");
+  const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
@@ -30,9 +31,10 @@ export function JournalToday() {
     setBusy(true);
     setError("");
     try {
-      await api.createNote({ content: text, space: "perso", category: "journal", entry_date: today });
+      await api.createNote({ content: text, title: title.trim() || undefined, space: "perso", category: "journal", entry_date: today });
       await day.refresh();
       setDraft("");
+      setTitle("");
       setWriting(false);
       setSaved(true);
     } catch (err) {
@@ -54,10 +56,13 @@ export function JournalToday() {
           : saved ? (n > 1 ? t("Ajouté. {n} notes aujourd'hui.", { n }) : t("Ajouté. 1 note aujourd'hui."))
           : n > 1 ? t("{n} notes aujourd'hui.", { n }) : t("1 note aujourd'hui.")}
       </p>
-      {last && !writing && <p className="jt-last">{last.kind === "note" ? last.text : last.title}</p>}
+      {last && !writing && <p className="jt-last">{entryLine(last)}</p>}
       {writing ? (
         <form className="composer-journal" onSubmit={add}>
           <label className="sr-only" htmlFor="journal-today-new">{t("Écrire dans le journal d'aujourd'hui")}</label>
+          <label className="sr-only" htmlFor="journal-today-title-new">{t("Titre de la note")}</label>
+          <input id="journal-today-title-new" className="field entry-title-input" value={title} maxLength={300} placeholder={t("Titre (facultatif)")}
+                 onChange={(e) => setTitle(e.target.value)} />
           <textarea id="journal-today-new" className="field serif" rows={4} value={draft} autoFocus
                     onChange={(e) => setDraft(e.target.value)}
                     placeholder={t("Ce qui s'est passé, ce que tu as ressenti, ce que tu retiens…")}
@@ -77,7 +82,7 @@ export function JournalToday() {
       {echo && (
         <Link className="jt-echo" to={journalHref(echo.date, today)}>
           <span className="meta"><b>{t("Ce jour-là")}</b> · {agoLabel(echo.months).toLowerCase()}</span>
-          <span className="t">{echo.entries[0].kind === "note" ? echo.entries[0].text : echo.entries[0].title}</span>
+          <span className="t">{entryLine(echo.entries[0])}</span>
         </Link>
       )}
     </section>

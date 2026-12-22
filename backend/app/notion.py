@@ -518,7 +518,8 @@ def _journal_days() -> dict[str, dict]:
 
 def _day_entries(day: date) -> list[dict]:
     return db.fetchall(
-        f"""select id::text, kind, title, coalesce(input_text, content) as text, summary, source_url, created_at
+        f"""select id::text, kind, title, {journal.OWN_TITLE}, coalesce(input_text, content) as text, summary,
+                   source_url, created_at
             from items where {journal.WHERE} and {journal.day_sql()} = %(day)s order by created_at, id""",
         {"tz": journal.tz(), "day": day},
     )
@@ -535,7 +536,8 @@ def day_markdown(entries: list[dict], max_note: int | None = None, lang: str = "
             text = (e["text"] or "").strip()
             if max_note and len(text) > max_note:
                 text = text[:max_note] + f"\n\n*[{locales.text(lang)['note_truncated']}]*"
-            parts.append(f"**{time}**\n\n{_md(text)}")
+            own = f" · **{_md(e['own_title'])}**" if e.get("own_title") else ""
+            parts.append(f"**{time}**{own}\n\n{_md(text)}")
         else:
             title = _md(e["title"] or f"({locales.text(lang)['untitled']})")
             url = _url(e["source_url"])

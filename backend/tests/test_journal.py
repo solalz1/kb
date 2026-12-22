@@ -52,6 +52,24 @@ def test_month_and_day(client):
     assert client.get("/api/journal/2026-09-14").status_code == 401
 
 
+def test_a_note_keeps_the_title_the_user_gave_it(client):
+    from app import db, journal, notion
+
+    named = _write(client, "Premier jour, un peu de trac.", "2026-10-01", title="La rentrée")
+    plain = _write(client, "Rien de spécial.", "2026-10-01")
+    drain()
+    day = lambda: client.get("/api/journal/2026-10-01", headers=AUTH).json()["entries"]  # noqa: E731
+    # Claude's title for the other one is not shown as the user's
+    assert db.fetchone("select title from items where id = %s", (plain,))["title"]
+    assert [(e["own_title"], e["text"]) for e in day()] == [("La rentrée", "Premier jour, un peu de trac."),
+                                                            (None, "Rien de spécial.")]
+    assert "**La rentrée**" in notion.day_markdown(notion._day_entries(date(2026, 10, 1)))
+    client.patch(f"/api/items/{plain}", json={"title": "Un jour calme"}, headers=AUTH)
+    client.patch(f"/api/items/{named}", json={"title": ""}, headers=AUTH)
+    assert [e["own_title"] for e in day()] == [None, "Un jour calme"]
+    assert journal.echoes(date(2026, 11, 1))[0]["entries"][1]["own_title"] == "Un jour calme"
+
+
 def test_edit_move_and_delete(client):
     note = _write(client, "Brouillon", "2026-10-01")
     drain()

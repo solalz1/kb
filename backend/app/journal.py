@@ -35,6 +35,10 @@ def day_sql() -> str:
     return "coalesce(entry_date, (created_at at time zone %(tz)s)::date)"
 
 
+# the title the user gave a note, null when it is Claude's (the journal shows the note's words, not a title for them)
+OWN_TITLE = "case when coalesce((metadata->>'manual_title')::boolean, false) then title end as own_title"
+
+
 def tz() -> str:
     return get_settings().digest_timezone
 
@@ -71,7 +75,7 @@ def entries(start: date, end: date) -> list[dict]:
     text, whatever their processing."""
     day = day_sql()
     return db.fetchall(
-        f"""select id::text, kind, status, title, coalesce(input_text, summary, title) as text, source_url,
+        f"""select id::text, kind, status, title, {OWN_TITLE}, coalesce(input_text, summary, title) as text, source_url,
                    created_at, updated_at, {day} as day
             from items where {WHERE} and {day} >= %(start)s and {day} <= %(end)s order by {day}, created_at""",
         {"tz": tz(), "start": start, "end": end},
@@ -122,7 +126,7 @@ def echoes(day: date) -> list[dict]:
     dates that have something, the nearest first. Each: {months, date, entries}."""
     targets = {months_before(day, n): n for n in ECHO_MONTHS}
     rows = db.fetchall(
-        f"""select id::text, kind, status, title, coalesce(input_text, summary, title) as text, source_url,
+        f"""select id::text, kind, status, title, {OWN_TITLE}, coalesce(input_text, summary, title) as text, source_url,
                    created_at, updated_at, {day_sql()} as day
             from items where {WHERE} and {day_sql()} = any(%(days)s) order by {day_sql()} desc, created_at""",
         {"tz": tz(), "days": list(targets)},

@@ -61,6 +61,7 @@ export interface JournalEntry {
   kind: Kind | null;
   status: ItemSummary["status"];
   title: string | null;
+  own_title: string | null;     // the title the user gave it (null: the one in `title` is Claude's)
   text: string | null;          // the user's own words (or the title of a link filed in the journal)
   source_url: string | null;
   created_at: string;

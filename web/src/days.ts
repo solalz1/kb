@@ -1,3 +1,4 @@
+import type { JournalEntry } from "./api";
 import { lang, locale, t } from "./i18n";
 
 /** "2026-10-07" for a local date (never toISOString: that would be the UTC day). */
@@ -26,3 +27,6 @@ export const agoLabel = (months: number) =>
 
 /** Where a journal day opens: /journal for today, /journal/<day> otherwise. */
 export const journalHref = (key: string, today = keyOf(new Date())) => (key === today ? "/journal" : `/journal/${key}`);
+
+/** A journal entry in one line or two: the title the user gave it, else a note's words or a link's title. */
+export const entryLine = (e: JournalEntry) => e.own_title || (e.kind === "note" ? e.text : e.title);

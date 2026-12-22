@@ -1159,6 +1159,8 @@ label.group-row { cursor: pointer; }
 .entry:has(> .entry-open.is-pressed) { transform: scale(0.98); }
 @media (pointer: fine) { .entry:has(> .entry-open:active:not(:disabled)) { transform: scale(0.98); } }
 .entry-text { display: block; margin: 0; white-space: pre-wrap; font-family: var(--serif); font-size: 17px; line-height: 1.4; overflow-wrap: anywhere; }
+.entry-title { font-family: var(--serif); font-size: 19px; font-weight: 500; line-height: 1.3; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.entry-title-input { height: 46px; border-radius: 12px; font-size: 16px; font-weight: 500; }
 .entry-link { font-size: 13px; align-self: flex-start; margin: -6px 16px 14px; }
 .entry-edit { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; }
 .entry-edit .journal-day .field { height: 44px; border-radius: 12px; background: var(--surface); }

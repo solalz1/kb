@@ -30,7 +30,7 @@ export default function Add() {
   const [folder, setFolder] = useState(params.get("folder") || "");
   const folders = useQuery(keys.folders, api.folders).data?.folders ?? [];
   const [files, setFiles] = useState<File[]>([]);
-  const titled = !journal && files.length <= 1;
+  const titled = files.length <= 1;
   const [over, setOver] = useState(false);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);   // upload fraction, null when not uploading
@@ -69,7 +69,7 @@ export default function Add() {
         : space === "perso" ? { space, ...(category ? { category } : {}) } : {};
       if (folder && !journal) where.folder = folder;
       const why = journal ? "" : note.trim();
-      // a title of one's own: not for the journal (it shows the text) nor for several files at once
+      // a title of one's own: not for several files at once
       const named = titled ? title.trim() : "";
       const text = value.trim();
       const isUrl = /^https?:\/\/\S+$/i.test(text);
@@ -84,7 +84,7 @@ export default function Add() {
         res = await api.uploadFiles(form, setProgress);
       } else if (journal && !isUrl) {
         // the user's own words, kept as they are
-        const note = await api.createNote({ content: text, space: "perso", category: "journal", entry_date: day });
+        const note = await api.createNote({ content: text, title: named || undefined, space: "perso", category: "journal", entry_date: day });
         res = { message: "Ajouté à ton journal ✓", id: note.id, items: [] };
       } else {
         const sent = { note: why, ...where, ...(named ? { title: named } : {}) };
@@ -119,7 +119,7 @@ export default function Add() {
           <span className="label">{t("Titre")} <span className="opt">{t("facultatif")}</span></span>
           <input className="field" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300}
                  style={{ height: 50, borderRadius: 14, padding: "0 16px", fontSize: 16 }}
-                 placeholder={t("Laisse vide : Claude en choisit un")} />
+                 placeholder={journal ? t("Un titre pour cette note") : t("Laisse vide : Claude en choisit un")} />
         </label>
       )}
 
