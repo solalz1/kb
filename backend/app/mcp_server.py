@@ -212,7 +212,10 @@ async def get_journal(day: str | None = None, start: str | None = None, end: str
 
 def _journal_line(r: dict) -> str:
     time = r["created_at"].astimezone(ZoneInfo(journal.tz())).strftime("%H:%M")
-    text = (r["text"] or "").strip() if r["kind"] == "note" else f"{r['title'] or '(sans titre)'} : {r['source_url'] or ''}"
+    if r["kind"] == "note":
+        text = "\n".join(x for x in (r["own_title"], (r["text"] or "").strip()) if x)
+    else:
+        text = f"{r['title'] or '(sans titre)'} : {r['source_url'] or ''}"
     return f"\n{time} · {text}\nFiche KB : {get_settings().item_url(r['id'])}"
 
 

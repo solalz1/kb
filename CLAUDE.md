@@ -15,8 +15,7 @@ update both.
   safe to re-run: `app/migrate.py` applies it at every start
   (advisory lock, `AUTO_MIGRATE`, status in `/api/health`), so a migration must never destroy data. `vector(1024)` is
   fixed (= `EMBED_DIM`).
-  Key SQL functions: `hybrid_search` (RRF of vectors + full text with the `kb` FR/EN config, `filter_spaces`),
-  `similar_items`, `claim_next_item` (job queue, recovers stale items, stops after `max_attempts`). The `items_touch`
+  Key SQL functions: `similar_items`, `claim_next_item` (job queue, recovers stale items, stops after `max_attempts`). The `items_touch`
   trigger sets `notion_synced_at = null` whenever visible content changes (that's how the Notion copy knows what to
   rewrite); views (`view_count`) don't count.
 - Three **spaces** on `items.space`: `main` (« Veille », what the user captures), `perso` (personal development:
@@ -52,11 +51,16 @@ update both.
     on the 5.x models and get `THINKING_ROOM` on top of their `max_tokens`; Settings → Réflexion (`kb_settings` key
     `thinking`) turns it off where the API allows: Haiku 5.5 `disabled`, Sonnet 5.5 `between_tools` (Opus 5.5 and
     Fable always think).
+  - `search.py`: `search_items`, the one search (app, « Demander », MCP). Every item gets one score on one scale:
+    the share of the query's words it has (`kb` FR/EN full text; rare words count more; head > card > passage; words
+    of 4 letters or more also match what they start, plurals included) and its closest passage in meaning. Never rank
+    by a sum over chunks (long items win) nor merge two rankings by rank (news that match nothing climb). Filters go
+    in `where`, before the ranking. `hybrid_search` (init migration) is the old SQL version, no longer called.
   - `chat.py`: RAG, project mode and advice mode (`advise`: charter + the last 14 days of the journal in full +
     Perso search, older journal pages included + a little Veille), SSE.
   - `journal.py`: the journal (Perso notes of category `journal`, one calendar day each: `entry_date`, or the day it
     was written for older notes, `day_sql()`). `entries` for a day or a period (API, MCP `get_journal`), `recent` for
-    advice mode and `get_principles` (`RECENT_DAYS`, `RECENT_BUDGET`), `echoes` for « Ce jour-là » (`ECHO_MONTHS`:
+    advice mode and `get_principles` (`RECENT_DAYS`, `RECENT_BUDGET`), `echoes` for « Ce jour-là », `own_title` (a title the user gave, never Claude's) (`ECHO_MONTHS`:
     1, 3, 6 months, 1 to 10 years; a 31st without one is the month's last day), French day labels.
   - `wiki.py`: the wiki (Karpathy's "LLM Wiki"): `wiki_pages` written by Claude, one per theme, concept, entity or book
     (never one per item), in five sections (`SECTIONS`: personal, research, reading, business, competitive). Content is

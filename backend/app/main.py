@@ -443,22 +443,6 @@ def list_items(
         spaces = [space]
     elif folder and not spaces:
         spaces = list(SAVED_SPACES)       # a folder holds what the user saved
-    if q and q.strip():
-        found = search.search_items(q.strip(), limit=limit, kinds=kinds or None, tags=[tag] if tag else None,
-                                    spaces=spaces)
-        if category:
-            found = [f for f in found if f.get("category") == category]
-        ids = [f["id"] for f in found]
-        rows = db.fetchall(f"select {LIST_FIELDS} from items where id = any(%s::uuid[])", (ids,)) if ids else []
-        if folder:
-            rows = [r for r in rows if r["folder_id"] == folder_id]
-        order = {iid: i for i, iid in enumerate(ids)}
-        excerpts = {f["id"]: (f.get("excerpts") or [None])[0] for f in found}
-        rows.sort(key=lambda r: order[r["id"]])
-        for r in rows:
-            r["excerpt"] = excerpts.get(r["id"])
-        return {"items": _with_thumbs(rows), "total": len(rows), "search": True}
-
     where, params = ["archived = %s"], [archived]
     if spaces:
         where.append("space = any(%s)")
@@ -487,6 +471,13 @@ def list_items(
         where.append("pinned = %s")
         params.append(pinned)
     clause = " and ".join(where)
+    if q and q.strip():
+        found = search.search_items(q.strip(), limit=limit, spaces=spaces, where=clause, params=params)
+        rows = {r["id"]: r for r in db.fetchall(f"select {LIST_FIELDS} from items where id = any(%s::uuid[])",
+                                                ([f["id"] for f in found],))}
+        items = [{**rows[f["id"]], "excerpt": (f["excerpts"] or [None])[0]} for f in found if f["id"] in rows]
+        return {"items": _with_thumbs(items), "total": len(items), "search": True}
+
     order = "pinned desc, created_at desc"
     if spaces == ["hn"]:     # the HN page: each day's stories, the best first (a run ingests them best first)
         order = ("pinned desc, (created_at at time zone %s)::date desc, "

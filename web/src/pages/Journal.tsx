@@ -3,7 +3,7 @@ import { useParams } from "react-router-dom";
 import { api, type ItemPatch, type JournalEntry } from "../api";
 import { useQuery } from "../cache";
 import { Lines } from "../components/Skeleton";
-import { agoLabel, capitalize, dayLabel, isDayKey, journalHref, keyOf, parseKey } from "../days";
+import { agoLabel, capitalize, dayLabel, entryLine, isDayKey, journalHref, keyOf, parseKey } from "../days";
 import { locale, t } from "../i18n";
 import { IconBack, IconEdit, IconNext, IconPrev, IconSpinner } from "../icons";
 import { useDesktop } from "../layout";
@@ -36,8 +36,9 @@ export default function Journal() {
   const selected = isDayKey(params.day) ? params.day : todayKey;
   const [month, setMonth] = useState(() => { const d = parseKey(selected); return new Date(d.getFullYear(), d.getMonth(), 1); });
   const [draft, setDraft] = useState("");
-  // the entry open for changes: its text (a note's only) and its day, which moves it to another page of the journal
-  const [editing, setEditing] = useState<{ id: string; text: string; day: string } | null>(null);
+  const [title, setTitle] = useState("");
+  // the entry open for changes: its title and text (a note's only) and its day, which moves it to another page of the journal
+  const [editing, setEditing] = useState<{ id: string; title: string; text: string; day: string } | null>(null);
   // an entry just moved here from another day: it is shown, and lit up a moment
   const [landed, setLanded] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -93,12 +94,13 @@ export default function Journal() {
     const text = draft.trim();
     if (!text || busy) return;
     run(async () => {
-      await api.createNote({ content: text, space: "perso", category: "journal", entry_date: selected });
+      await api.createNote({ content: text, title: title.trim() || undefined, space: "perso", category: "journal", entry_date: selected });
       setDraft("");
+      setTitle("");
     });
   };
 
-  const open = (entry: JournalEntry) => { setError(""); setEditing({ id: entry.id, text: entry.text ?? "", day: selected }); };
+  const open = (entry: JournalEntry) => { setError(""); setEditing({ id: entry.id, title: entry.own_title ?? "", text: entry.text ?? "", day: selected }); };
 
   const save = (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -109,6 +111,7 @@ export default function Journal() {
     if (note && !text) return;
     const body: Partial<ItemPatch> = {};
     if (note && text !== (entry.text ?? "").trim()) body.content = text;
+    if (note && editing.title.trim() !== (entry.own_title ?? "")) body.title = editing.title.trim();
     const moved = editing.day !== selected;
     if (moved) body.entry_date = editing.day;
     if (!Object.keys(body).length) { setEditing(null); return; }
@@ -198,6 +201,9 @@ export default function Journal() {
                     <form className="entry-edit" onSubmit={save} onKeyDown={(ev) => { if (ev.key === "Escape") setEditing(null); }}>
                       <span className="entry-head"><span className="time">{timeLabel(e.created_at)}</span></span>
                       {e.kind === "note" ? <>
+                        <label className="sr-only" htmlFor={`title-${e.id}`}>{t("Titre de la note")}</label>
+                        <input id={`title-${e.id}`} className="field entry-title-input" value={editing.title} maxLength={300} placeholder={t("Titre (facultatif)")}
+                               onChange={(ev) => setEditing({ ...editing, title: ev.target.value })} />
                         <label className="sr-only" htmlFor={`edit-${e.id}`}>{t("Modifier la note")}</label>
                         <textarea id={`edit-${e.id}`} className="field serif" rows={4} value={editing.text} autoFocus
                                   onChange={(ev) => setEditing({ ...editing, text: ev.target.value })}
@@ -226,6 +232,7 @@ export default function Journal() {
                         <span className="sr-only">{t("Modifier")}</span>
                         <IconEdit size={15} className="entry-pen" />
                       </span>
+                      {e.kind === "note" && e.own_title && <span className="entry-title">{e.own_title}</span>}
                       <span className="entry-text">{e.kind === "note" ? e.text : e.title}</span>
                     </button>
                     {e.kind !== "note"
@@ -242,6 +249,9 @@ export default function Journal() {
 
           <form className="composer-journal" onSubmit={add}>
             <label className="label sr-phone" htmlFor="journal-new">{entries?.length ? t("Ajouter une note à ce jour") : t("Écrire pour ce jour")}</label>
+            <label className="sr-only" htmlFor="journal-new-title">{t("Titre de la note")}</label>
+            <input id="journal-new-title" className="field entry-title-input" value={title} maxLength={300} placeholder={t("Titre (facultatif)")}
+                   onChange={(e) => setTitle(e.target.value)} />
             <textarea id="journal-new" className="field serif" rows={desktop ? 4 : 2} value={draft} onChange={(e) => setDraft(e.target.value)}
                       style={{ fontSize: desktop ? 18 : 17, borderRadius: desktop ? 14 : 12 }}
                       placeholder={t("Ce qui s'est passé, ce que tu as ressenti, ce que tu retiens…")}
@@ -259,7 +269,7 @@ export default function Journal() {
               {echoes.map((echo) => (
                 <Link key={echo.date} className="echo" to={journalHref(echo.date, todayKey)} viewTransition={false} replace>
                   <span className="meta"><b>{agoLabel(echo.months)}</b> · {dayLabel(parseKey(echo.date))}</span>
-                  <span className="t">{echo.entries[0].kind === "note" ? echo.entries[0].text : echo.entries[0].title}</span>
+                  <span className="t">{entryLine(echo.entries[0])}</span>
                   {echo.entries.length > 1 && <span className="more">{echo.entries.length > 2
                     ? t("et {n} autres notes", { n: echo.entries.length - 1 }) : t("et 1 autre note")}</span>}
                 </Link>
